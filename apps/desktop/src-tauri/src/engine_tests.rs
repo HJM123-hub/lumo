@@ -1,6 +1,8 @@
 use super::*;
 use crate::model_selection::codex_default_model;
 use tokio::sync::mpsc;
+#[path = "engine_tests/hermes.rs"]
+mod hermes;
 #[path = "engine_tests/a2a_stream.rs"]
 mod a2a_stream;
 #[path = "engine_tests/acp_history.rs"]
@@ -1624,6 +1626,8 @@ async fn configured_peer(
             instance_id: None,
             id: if mode.starts_with("deveco-") {
                 "deveco"
+            } else if mode.starts_with("hermes-") {
+                "hermes"
             } else if mode.starts_with("antigravity-") {
                 "antigravity"
             } else {
@@ -2848,4 +2852,14 @@ setTimeout(() => process.exit(0), 20000);"#,
     let released = std::net::TcpListener::bind(addr);
     let _ = std::fs::remove_dir_all(root);
     released.expect("stopped launcher left a live worker holding the session");
+}
+
+#[tokio::test]
+async fn hermes_busy_session_reports_the_running_task_instead_of_internal_error() {
+    let (p, rx) = peer("acp", "hermes-busy", None).await;
+    let events = collect(&p, rx, true).await;
+    let result = &events.last().unwrap().data;
+    assert_eq!(result["status"], "error");
+    let error = result["error"].as_str().unwrap();
+    assert!(error.contains("上一轮任务仍在后台运行"), "{error}");
 }

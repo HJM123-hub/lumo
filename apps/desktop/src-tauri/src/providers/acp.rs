@@ -280,6 +280,11 @@ async fn acp_session(
     params: Value,
 ) -> Result<Value, String> {
     match p.rpc(method, params.clone()).await {
+        Err(error) if p.request.agent.id == "hermes"
+            && serde_json::from_str::<Value>(&error).ok()
+                .is_some_and(|value| value["data"]["details"] == "session_busy") => {
+            Err("Hermes 上一轮任务仍在后台运行，当前会话暂时无法接续。请在 Hermes 中确认任务已停止后重试，或新建会话。".into())
+        }
         Err(error)
             if serde_json::from_str::<Value>(&error)
                 .ok()

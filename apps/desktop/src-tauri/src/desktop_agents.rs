@@ -35,7 +35,24 @@ struct Candidate {
     marker: &'static str,
 }
 
+#[cfg(target_os = "macos")]
+fn applications() -> impl Iterator<Item = PathBuf> {
+    crate::user_home::directory()
+        .ok()
+        .map(|home| home.join("Applications"))
+        .into_iter()
+        .chain([PathBuf::from("/Applications")])
+}
+
 fn candidates(_agent: &Agent) -> Vec<Candidate> {
+    #[cfg(target_os = "macos")]
+    if _agent.id == "hermes" {
+        return applications().map(|applications| Candidate {
+            root: applications.join("Hermes Agent.app"),
+            entry: "Contents/Resources/agent-payload/bin/hermes",
+            marker: "Contents/Resources/app.asar",
+        }).collect();
+    }
     Vec::new()
 }
 
@@ -83,6 +100,17 @@ pub(crate) fn locate(agent: &Agent) -> Result<Option<String>, String> {
 }
 
 fn apply(agent: &mut Agent, command: String) -> Result<(), String> {
+    if agent.id == "hermes" {
+        // Match the desktop's backend environment so bundled Node and other
+        // tools remain available, without overriding an explicit tools root.
+        let entry = PathBuf::from(&command);
+        if let Some(payload) = entry.parent().and_then(|bin| bin.parent()) {
+            agent
+                .env
+                .entry("HERMES_RUNTIME_DIR".into())
+                .or_insert_with(|| payload.join("tools").to_string_lossy().into_owned());
+        }
+    }
     agent.command = command;
     Ok(())
 }
