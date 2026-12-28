@@ -161,7 +161,9 @@ it("streams only new output and resumes the same owned native workspace after re
   await restored.attach();
   expect(f.native.create).toHaveBeenCalledTimes(1);
   expect(f.native.attach).toHaveBeenLastCalledWith("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-  await expect(restored.session({ ...f.params, cwd: "/private/tmp" }, true)).rejects.toThrow(
+  const otherWorkspace = path.join(f.root, "another-workspace");
+  await fs.mkdir(otherWorkspace);
+  await expect(restored.session({ ...f.params, cwd: otherWorkspace }, true)).rejects.toThrow(
     "工作目录",
   );
   await expect(
