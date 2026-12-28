@@ -119,6 +119,7 @@ impl ProviderAdapter for Acp {
             let stop_reason = result["stopReason"].as_str();
             let diagnostic = product.acp_prompt_error(stop_reason, warning.as_deref());
             let outcome = match (stop_reason, diagnostic) {
+                _ if *p.cancel.borrow() => json!({"status":"cancelled"}),
                 (Some("cancelled"), _) => json!({"status":"cancelled"}),
                 (_, Some(error)) => json!({"status":"error","error":error}),
                 (Some("end_turn"), None) => json!({"status":"completed","error":null}),
