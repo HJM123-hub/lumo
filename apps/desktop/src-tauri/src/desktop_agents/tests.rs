@@ -374,16 +374,41 @@ fn cline_relative_settings_sources_use_the_launch_directory() {
     }
 }
 
-/// Opt-in check against installed vendor apps; no model request or real credentials.
+#[test]
+fn hermes_bundled_tools_match_desktop_and_explicit_overrides_are_preserved() {
+    let mut a = agent("hermes");
+    let entry = PathBuf::from("/apps/Hermes Agent.app/agent-payload/bin/hermes");
+    apply(&mut a, entry.to_str().unwrap().into()).unwrap();
+    assert_eq!(
+        PathBuf::from(&a.env["HERMES_RUNTIME_DIR"]),
+        entry.parent().unwrap().parent().unwrap().join("tools")
+    );
+    a.env
+        .insert("HERMES_RUNTIME_DIR".into(), "/custom/tools".into());
+    apply(&mut a, entry.to_str().unwrap().into()).unwrap();
+    assert_eq!(a.env["HERMES_RUNTIME_DIR"], "/custom/tools");
+}
+
+/// Opt-in checks against installed vendor apps; no model request or real credentials.
 #[cfg(target_os = "macos")]
 #[tokio::test]
-#[ignore = "requires an installed Cline or Hermes Agent desktop app"]
+#[ignore = "requires an installed Cline desktop app"]
 async fn installed_cline_desktop_uses_the_same_entry_for_detection_and_launch() {
-    let id = "cline".to_string();
-    assert!(matches!(id.as_str(), "cline" | "hermes"));
+    check_installed_desktop("cline").await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "requires an installed Hermes Agent desktop app"]
+async fn installed_hermes_desktop_uses_the_same_entry_for_detection_and_launch() {
+    check_installed_desktop("hermes").await;
+}
+
+#[cfg(target_os = "macos")]
+async fn check_installed_desktop(id: &str) {
     let temp =
         crate::data_paths::scratch(&format!("desktop-real-{}", uuid::Uuid::new_v4())).unwrap();
-    let mut a = agent(&id);
+    let mut a = agent(id);
     for (variable, suffix) in [
         ("CLINE_DIR", "config"),
         ("CLINE_DATA_DIR", "data"),

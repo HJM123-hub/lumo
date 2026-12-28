@@ -5,6 +5,8 @@ use tokio::sync::mpsc;
 mod cline_mcp;
 #[path = "engine_tests/desktop_agents.rs"]
 mod desktop_agents;
+#[path = "engine_tests/hermes.rs"]
+mod hermes;
 #[path = "engine_tests/a2a_stream.rs"]
 mod a2a_stream;
 #[path = "engine_tests/acp_history.rs"]
@@ -1630,6 +1632,8 @@ async fn configured_peer(
                 "deveco"
             } else if mode.starts_with("cline-") {
                 "cline"
+            } else if mode.starts_with("hermes-") {
+                "hermes"
             } else if mode.starts_with("antigravity-") {
                 "antigravity"
             } else {
@@ -2863,4 +2867,14 @@ async fn cline_empty_end_turn_is_an_error_instead_of_a_successful_blank_reply() 
     let result = &events.last().unwrap().data;
     assert_eq!(result["status"], "error");
     assert!(result["error"].as_str().unwrap().contains("模型额度"));
+}
+
+#[tokio::test]
+async fn hermes_busy_session_reports_the_running_task_instead_of_internal_error() {
+    let (p, rx) = peer("acp", "hermes-busy", None).await;
+    let events = collect(&p, rx, true).await;
+    let result = &events.last().unwrap().data;
+    assert_eq!(result["status"], "error");
+    let error = result["error"].as_str().unwrap();
+    assert!(error.contains("上一轮任务仍在后台运行"), "{error}");
 }
