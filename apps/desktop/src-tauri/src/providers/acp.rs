@@ -61,11 +61,16 @@ impl ProviderAdapter for Acp {
             let mcp = if crate::desktop_agents::cline_mcp::uses_settings(r) {
                 vec![]
             } else {
+                let capabilities = if r.agent.id == "kimi-code" {
+                    json!({"http":true,"sse":true})
+                } else {
+                    init["agentCapabilities"]["mcpCapabilities"].clone()
+                };
                 crate::mcp::normalize(
-                &r.mcp_servers,
-                "acp",
-                Some(&init["agentCapabilities"]["mcpCapabilities"]),
-                |message| p.emit("notice", json!({"message":message})),
+                    &r.mcp_servers,
+                    "acp",
+                    Some(&capabilities),
+                    |message| p.emit("notice", json!({"message":message})),
                 )
             };
             let mut params = json!({"cwd":r.cwd,"mcpServers":mcp});
@@ -298,6 +303,11 @@ async fn acp_session(
     params: Value,
 ) -> Result<Value, String> {
     match p.rpc(method, params.clone()).await {
+        Err(error) if p.request.agent.id == "hermes"
+            && serde_json::from_str::<Value>(&error).ok()
+                .is_some_and(|value| value["data"]["details"] == "session_busy") => {
+            Err("Hermes 上一轮任务仍在后台运行，当前会话暂时无法接续。请在 Hermes 中确认任务已停止后重试，或新建会话。".into())
+        }
         Err(error)
             if serde_json::from_str::<Value>(&error)
                 .ok()
