@@ -1,6 +1,10 @@
 use super::*;
 use crate::model_selection::codex_default_model;
 use tokio::sync::mpsc;
+#[path = "engine_tests/pi_roam.rs"]
+mod pi_roam;
+#[path = "engine_tests/pi_roam_mcp.rs"]
+mod pi_roam_mcp;
 #[path = "engine_tests/a2a_stream.rs"]
 mod a2a_stream;
 #[path = "engine_tests/acp_history.rs"]

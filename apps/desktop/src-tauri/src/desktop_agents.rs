@@ -3,9 +3,12 @@
 use crate::types::Agent;
 use serde_json::{json, Value};
 use std::path::PathBuf;
+pub(crate) mod pi_roam;
+pub(crate) mod pi_roam_cli;
 
 pub(crate) fn default_agent(agent: &Agent) -> bool {
     let (command, args): (&str, &[&str]) = match agent.id.as_str() {
+        "pi-roam" => ("pi-roam", &[]),
         "pi" => ("pi-acp", &[]),
         "omp" => ("omp", &["acp"]),
         "hermes" => ("hermes", &["acp"]),
@@ -20,6 +23,7 @@ pub(crate) fn default_agent(agent: &Agent) -> bool {
 }
 
 pub(crate) fn guide(agent: &Agent) -> String {
+    if agent.id == "pi-roam" { return "请安装并打开官方 Pi Roam，在其中配置模型并启动本地服务，再回到 Lumo 重新检测。Pi Roam 与独立 Pi (ACP) 是不同连接。".into(); }
     format!("未找到兼容的本地 Agent 运行时。可在「安装管理」中选择 {} 安装独立 CLI，或在「配置」中指定兼容入口。", agent.name)
 }
 
@@ -35,11 +39,23 @@ struct Candidate {
     marker: &'static str,
 }
 
+#[cfg(target_os = "macos")]
+fn applications() -> impl Iterator<Item = PathBuf> {
+    crate::user_home::directory()
+        .ok()
+        .map(|home| home.join("Applications"))
+        .into_iter()
+        .chain([PathBuf::from("/Applications")])
+}
+
 fn candidates(_agent: &Agent) -> Vec<Candidate> {
+    #[cfg(target_os = "macos")]
+    if _agent.id == "pi-roam" { return applications().map(|root| pi_roam::candidate(root.join("Pi Roam.app"))).collect(); }
     Vec::new()
 }
 
 fn entry(candidate: &Candidate) -> Option<PathBuf> {
+    if candidate.entry == pi_roam::NODE { return pi_roam::locate_in(&candidate.root); }
     let root = dunce::canonicalize(&candidate.root).ok()?;
     let path = root.join(candidate.entry);
     // App updates may remove or replace a bundle. Never follow a private entry
@@ -83,6 +99,7 @@ pub(crate) fn locate(agent: &Agent) -> Result<Option<String>, String> {
 }
 
 fn apply(agent: &mut Agent, command: String) -> Result<(), String> {
+    if agent.id == "pi-roam" { return pi_roam::apply(agent, &command); }
     agent.command = command;
     Ok(())
 }

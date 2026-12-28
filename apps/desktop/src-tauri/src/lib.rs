@@ -404,6 +404,10 @@ async fn refreshed_agent_path(base: &str) -> String {
         .into_owned()
 }
 async fn prepare_agent_launch(agent: &mut Agent, base: &str) -> Result<String, String> {
+    if desktop_agents::pi_roam_cli::native_agent(agent) {
+        desktop_agents::pi_roam_cli::prepare(agent, base).await?;
+        return Ok(base.into());
+    }
     #[cfg(any(windows, target_os = "macos"))]
     if zcode_desktop::default_agent(agent) {
         let search = refreshed_agent_path(base).await;
@@ -682,6 +686,9 @@ async fn detect_agents(state: State<'_, Hub>, agents: Vec<Agent>) -> Result<Vec<
         jobs.spawn(async move {
             if a.protocol == "a2a" {
                 return a2a::detection(root.parent().expect("Agent state root"), &a).await;
+            }
+            if desktop_agents::pi_roam_cli::native_agent(&a) {
+                return desktop_agents::pi_roam_cli::detect(&a, &path).await;
             }
             let Some(command) = resolve_command(&a.command, &path) else {
                 #[cfg(any(windows, target_os = "macos"))]
