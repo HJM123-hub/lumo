@@ -1,0 +1,137 @@
+//! Reuse native ACP entry points shipped with desktop applications.
+//! Keep this separate from PATH resolution: a GUI binary is not an Agent CLI.
+use crate::types::Agent;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+pub(crate) fn default_agent(agent: &Agent) -> bool {
+    let (command, args): (&str, &[&str]) = match agent.id.as_str() {
+        "pi" => ("pi-acp", &[]),
+        "omp" => ("omp", &["acp"]),
+        "hermes" => ("hermes", &["acp"]),
+        "cline" => ("cline", &["--acp"]),
+        "kimi" => ("kimi", &["acp"]),
+        _ => return false,
+    };
+    agent.protocol == "acp"
+        && agent.instance_id.is_none()
+        && agent.command == command
+        && agent.args == args
+}
+
+pub(crate) fn guide(agent: &Agent) -> String {
+    format!("未找到兼容的本地 Agent 运行时。可在「安装管理」中选择 {} 安装独立 CLI，或在「配置」中指定兼容入口。", agent.name)
+}
+
+pub(crate) fn is_bridge(agent: &Agent) -> bool {
+    agent.protocol == "acp"
+        && matches!((agent.id.as_str(), agent.args.get(4).map(String::as_str)),
+            ("kimi", Some("--lumo-kimi")) | ("pi-roam", Some("--lumo-pi-roam")))
+}
+
+struct Candidate {
+    root: PathBuf,
+    entry: &'static str,
+    marker: &'static str,
+}
+
+fn candidates(_agent: &Agent) -> Vec<Candidate> {
+    Vec::new()
+}
+
+fn entry(candidate: &Candidate) -> Option<PathBuf> {
+    let root = dunce::canonicalize(&candidate.root).ok()?;
+    let path = root.join(candidate.entry);
+    // App updates may remove or replace a bundle. Never follow a private entry
+    // out of the selected installation or launch its GUI as a fallback.
+    if !root.join(candidate.marker).is_file()
+        || !path.is_file()
+        || !dunce::canonicalize(&path).ok()?.starts_with(&root)
+    {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.metadata().ok()?.permissions().mode() & 0o111 == 0 {
+            return None;
+        }
+    }
+    Some(path)
+}
+
+fn locate_in(agent: &Agent, candidates: &[Candidate]) -> Result<Option<String>, String> {
+    if !default_agent(agent) {
+        return Ok(None);
+    }
+    let mut seen = false;
+    for candidate in candidates {
+        seen |= candidate.root.join(candidate.marker).is_file();
+        if let Some(path) = entry(candidate).and_then(|path| path.to_str().map(str::to_owned)) {
+            return Ok(Some(path));
+        }
+    }
+    if seen {
+        Err(guide(agent))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(crate) fn locate(agent: &Agent) -> Result<Option<String>, String> {
+    locate_in(agent, &candidates(agent))
+}
+
+fn apply(agent: &mut Agent, command: String) -> Result<(), String> {
+    agent.command = command;
+    Ok(())
+}
+
+pub(crate) fn resolved(agent: &mut Agent, command: String) -> Result<(), String> {
+    // Resolve aliases to the validated bundle entry before preparing its environment.
+    if locate(agent).ok().flatten().is_some_and(|bundled| {
+        dunce::canonicalize(&bundled)
+            .ok()
+            .zip(dunce::canonicalize(&command).ok())
+            .is_some_and(|(bundled, command)| bundled == command)
+    }) {
+        let entry = dunce::canonicalize(&command).unwrap_or_else(|_| PathBuf::from(&command));
+        apply(agent, entry.to_string_lossy().into_owned())?;
+    } else {
+        agent.command = command;
+    }
+    Ok(())
+}
+
+pub(crate) fn prepare(agent: &mut Agent) -> Result<(), String> {
+    let command = locate(agent)?.ok_or_else(|| guide(agent))?;
+    apply(agent, command)
+}
+
+pub(crate) async fn detect(agent: &Agent, path: &str) -> Value {
+    let failed = |detail: String| json!({"id":agent.id,"installed":false,"desktopBundle":true,"readiness":"unavailable","detail":detail});
+    let command = match locate(agent) {
+        Ok(Some(command)) => command,
+        Ok(None) => return json!({"id":agent.id,"installed":false,"detail":guide(agent)}),
+        Err(detail) => return failed(detail),
+    };
+    let mut launch = agent.clone();
+    if let Err(error) = apply(&mut launch, command.clone()) {
+        return failed(error);
+    }
+    match crate::cli_install::probe::verify_acp(&launch, path).await {
+        Ok(version) => json!({
+            "id":agent.id,"installed":true,"desktopBundle":true,"path":command,
+            "version":format!("{} 桌面版 · 内置 Agent {version}",agent.name),
+            "readiness":"unknown",
+            "detail":"已验证桌面版内置 Agent 的 ACP 入口；沿用其账号与模型配置，首次对话将验证模型访问。也可安装独立 CLI。"
+        }),
+        Err(_) => failed(format!(
+            "桌面版内置 Agent 未通过 ACP 初始化检查。{}",
+            guide(agent)
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -139,6 +139,11 @@ for line in sys.stdin:
         elif protocol=='claude': assert any(b.get('type')=='image' and b['source']['media_type']=='image/png' for b in blocks)
         elif protocol=='acp': assert any(b.get('type')=='image' and b['mimeType']=='image/png' for b in blocks)
         else: assert any(b.get('kind')=='image' and b['dataBase64'] for b in blocks)
+    if method=='session/cancel' and mode=='acp-owner-cancel':
+        assert v['params']['sessionId']==acp_session_id
+        with open(os.environ['LUMO_QA_OWNER_STATE'],'w') as f:f.write('idle')
+        send({'jsonrpc':'2.0','id':prompt_id,'result':{'stopReason':'cancelled'}})
+        continue
     if method=='initialize':reply(v,{'protocolVersion':1,'authMethods':[{'id':'cursor_login','name':'Cursor Login'}] if mode in ('cursor-auth','cursor-auth-ready') else [],'agentCapabilities':{'loadSession':True,'mcpCapabilities':{'http':True},'promptCapabilities':{'image':True}}})
     elif method=='authenticate':
         assert mode!='cursor-auth-ready', 'Advertised authentication is not a requirement when already logged in'
@@ -222,6 +227,10 @@ for line in sys.stdin:
         reasoning_model=v['params']['modelId']
         reply(v,{})
     elif method in ('turn/start','session/prompt','session/send'):
+        if mode=='acp-owner-cancel':
+            prompt_id=v['id']
+            with open(os.environ['LUMO_QA_OWNER_STATE'],'w') as f:f.write('busy')
+            continue
         assert mode!='discovery'
         assert mode!='reasoning-discovery'
         if mode in ('reasoning-runtime','reasoning-reset'):

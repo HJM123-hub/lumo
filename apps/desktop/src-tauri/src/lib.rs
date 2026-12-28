@@ -128,6 +128,7 @@ mod user_home;
 mod opencode_desktop;
 #[cfg(windows)]
 mod qwen_desktop;
+mod desktop_agents;
 #[cfg(any(windows, target_os = "macos"))]
 mod zcode_desktop;
 use serde_json::{json, Value};
@@ -413,6 +414,23 @@ async fn prepare_agent_launch(agent: &mut Agent, base: &str) -> Result<String, S
         }
         return Ok(search);
     }
+    if desktop_agents::default_agent(agent) {
+        let local = std::env::join_paths(local_agent_path(base))
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        if let Some(command) = resolve_command(&agent.command, &local) {
+            desktop_agents::resolved(agent, command)?;
+            return Ok(local);
+        }
+        let search = refreshed_agent_path(base).await;
+        if let Some(command) = resolve_command(&agent.command, &search) {
+            desktop_agents::resolved(agent, command)?;
+        } else {
+            desktop_agents::prepare(agent)?;
+        }
+        return Ok(search);
+    }
     let (command, search) = agent_entry(agent, base).await?;
     agent.command = command;
     Ok(search)
@@ -677,6 +695,9 @@ async fn detect_agents(state: State<'_, Hub>, agents: Vec<Agent>) -> Result<Vec<
                 #[cfg(windows)]
                 if qwen_desktop::default_agent(&a) {
                     return qwen_desktop::detect(&path).await;
+                }
+                if desktop_agents::default_agent(&a) {
+                    return desktop_agents::detect(&a, &path).await;
                 }
                 return json!({"id":a.id,"installed":false});
             };
@@ -991,7 +1012,7 @@ async fn provider_account_status(state: State<'_, Hub>, agent: Agent) -> Result<
 async fn provider_account_login(
     app: AppHandle,
     state: State<'_, Hub>,
-    agent: Agent,
+    mut agent: Agent,
     sign_out: Option<bool>,
     restart: Option<bool>,
 ) -> Result<Value, String> {
@@ -999,7 +1020,12 @@ async fn provider_account_login(
     let usage = state.installations.use_cli(&agent.id)?;
     let root = state.file.parent().ok_or("应用目录不存在")?;
     let path = cli_install::managed_path(root, &state.path);
-    let (command, search) = agent_entry(&agent, &path).await?;
+    let (command, search) = if desktop_agents::default_agent(&agent) {
+        let search = prepare_agent_launch(&mut agent, &path).await?;
+        (agent.command.clone(), search)
+    } else {
+        agent_entry(&agent, &path).await?
+    };
     // The Pi adapter has no interactive mode. Use its companion from the
     // same installation first, including managed Node launchers.
     let command = if agent.id == "pi" {
