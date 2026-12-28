@@ -227,6 +227,9 @@ for line in sys.stdin:
         reasoning_model=v['params']['modelId']
         reply(v,{})
     elif method in ('turn/start','session/prompt','session/send'):
+        if mode=='cline-empty':
+            reply(v,{'stopReason':'end_turn'})
+            continue
         if mode=='acp-owner-cancel':
             prompt_id=v['id']
             with open(os.environ['LUMO_QA_OWNER_STATE'],'w') as f:f.write('busy')

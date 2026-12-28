@@ -18,6 +18,8 @@ use tokio::{
     time::{timeout, Duration},
 };
 
+#[path = "engine_cline.rs"]
+mod cline;
 #[path = "provider_context.rs"]
 pub(crate) mod context;
 #[path = "providers/mod.rs"]
@@ -109,6 +111,7 @@ pub struct Process {
     finalizer: Mutex<Option<tokio::task::JoinHandle<()>>>,
     driver_started: AtomicBool,
     acp_prompt_started: AtomicBool,
+    acp_output_received: AtomicBool,
     acp_cancel_sent: AtomicBool,
     acp_prompt_warning: std::sync::Mutex<Option<String>>,
     driver_done: watch::Sender<bool>,
@@ -574,6 +577,18 @@ impl Process {
     }
 }
 pub async fn discover_models(
+    agent: Agent,
+    cwd: String,
+    path: String,
+    state_root: Option<String>,
+    reasoning_model: Option<String>,
+) -> Result<Vec<Value>, String> {
+    if let Some(catalog) = crate::desktop_agents::cline::catalog(&agent)? {
+        return cline::discover(agent, cwd, path, state_root, reasoning_model, catalog).await;
+    }
+    discover_models_single(agent, cwd, path, state_root, reasoning_model).await
+}
+async fn discover_models_single(
     mut agent: Agent,
     cwd: String,
     path: String,
@@ -1097,6 +1112,7 @@ async fn launch_context_mode(
         // continue to be attached to the actual thread through MCP.
         cmd.args(["-c", "web_search=\"disabled\""]);
     }
+    let native_secrets = crate::desktop_agents::configure(&mut cmd, &req.agent, req.native_model.as_deref())?;
     if let Some(profile) = &req.profile {
         let secret = process_key.clone().unwrap_or_default();
         let excluded = req
@@ -1133,6 +1149,7 @@ async fn launch_context_mode(
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>();
+    secrets.extend(native_secrets);
     if let Some(token) = process_key {
         if !secrets.contains(&token) {
             secrets.push(token)
@@ -1362,6 +1379,7 @@ fn make_process(
         finalizer: Mutex::new(None),
         driver_started: AtomicBool::new(false),
         acp_prompt_started: AtomicBool::new(false),
+        acp_output_received: AtomicBool::new(false),
         acp_cancel_sent: AtomicBool::new(false),
         acp_prompt_warning: Default::default(),
         driver_done: watch::channel(false).0,
