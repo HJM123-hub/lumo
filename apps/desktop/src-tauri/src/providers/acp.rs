@@ -122,6 +122,14 @@ impl ProviderAdapter for Acp {
                 _ if *p.cancel.borrow() => json!({"status":"cancelled"}),
                 (Some("cancelled"), _) => json!({"status":"cancelled"}),
                 (_, Some(error)) => json!({"status":"error","error":error}),
+                (Some("end_turn"), None)
+                    if r.agent.id == "cline" && !p.acp_output_received.load(Ordering::Acquire) =>
+                {
+                    json!({
+                        "status":"error",
+                        "error":"Cline 未返回正文或工具调用。请在 Cline 中确认所选模型可用，检查模型额度与运行日志，然后刷新模型列表后重试。"
+                    })
+                }
                 (Some("end_turn"), None) => json!({"status":"completed","error":null}),
                 _ => json!({"status":"error","error":result}),
             };
@@ -196,7 +204,10 @@ impl ProviderAdapter for Acp {
                         "agent_thought_chunk" => {
                             p.emit("thought", json!({"text":u["content"]["text"]}))
                         }
-                        "tool_call" | "tool_call_update" => p.emit("tool", u.clone()),
+                        "tool_call" | "tool_call_update" => {
+                            p.acp_output_received.store(true, Ordering::Release);
+                            p.emit("tool", u.clone());
+                        }
                         "usage_update" => {
                             if let Some(usage) =
                                 crate::agent_usage::acp_context(u, &p.request.run_id)
@@ -218,6 +229,9 @@ impl ProviderAdapter for Acp {
 }
 
 fn emit_message_chunk(p: &Process, update: &Value, text: &str) {
+    if !text.trim().is_empty() {
+        p.acp_output_received.store(true, Ordering::Release);
+    }
     let product = crate::agent_products::adapter(&p.request.agent);
     let (previous, current) = product.acp_message(
         update,

@@ -1,6 +1,8 @@
 use super::*;
 use crate::model_selection::codex_default_model;
 use tokio::sync::mpsc;
+#[path = "engine_tests/desktop_agents.rs"]
+mod desktop_agents;
 #[path = "engine_tests/a2a_stream.rs"]
 mod a2a_stream;
 #[path = "engine_tests/acp_history.rs"]
@@ -1624,6 +1626,8 @@ async fn configured_peer(
             instance_id: None,
             id: if mode.starts_with("deveco-") {
                 "deveco"
+            } else if mode.starts_with("cline-") {
+                "cline"
             } else if mode.starts_with("antigravity-") {
                 "antigravity"
             } else {
@@ -2848,4 +2852,13 @@ setTimeout(() => process.exit(0), 20000);"#,
     let released = std::net::TcpListener::bind(addr);
     let _ = std::fs::remove_dir_all(root);
     released.expect("stopped launcher left a live worker holding the session");
+}
+
+#[tokio::test]
+async fn cline_empty_end_turn_is_an_error_instead_of_a_successful_blank_reply() {
+    let (p, rx) = peer("acp", "cline-empty", None).await;
+    let events = collect(&p, rx, true).await;
+    let result = &events.last().unwrap().data;
+    assert_eq!(result["status"], "error");
+    assert!(result["error"].as_str().unwrap().contains("模型额度"));
 }
