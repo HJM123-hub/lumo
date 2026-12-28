@@ -19,7 +19,7 @@ mod mcp_approval;
 mod dispatch;
 #[path = "engine_tests/draft_pool.rs"]
 mod draft_pool;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "desktop", any(target_os = "macos", target_os = "linux")))]
 #[path = "engine_tests/native_context.rs"]
 mod native_context;
 fn pool_test_lock() -> &'static Mutex<()> {
@@ -250,7 +250,7 @@ async fn persistent_cli_leases_reuse_only_completed_matching_turns_and_keep_run_
                 Arc::new(move |e| {
                     let _ = tx.send(e);
                 }),
-                None,
+
                 true,
                 None,
             )
@@ -379,7 +379,7 @@ async fn idle_cli_pool_bounds_accounts_capacity_and_login_invalidation() {
             Arc::new(move |e| {
                 let _ = tx.send(e);
             }),
-            None,
+
             true,
             None,
         )
@@ -475,6 +475,7 @@ async fn idle_cli_pool_bounds_accounts_capacity_and_login_invalidation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(feature = "desktop")]
 #[tokio::test]
 #[ignore = "Requires LUMO_REAL_CODEX and LUMO_REAL_CLAUDE; local model endpoint, no subscription usage"]
 async fn real_clis_reuse_connections_and_report_cold_warm_timings() {
@@ -596,7 +597,7 @@ async fn real_clis_reuse_connections_and_report_cold_warm_timings() {
                 Arc::new(move |event| {
                     let _ = tx.send(event);
                 }),
-                None,
+
                 true,
                 fence,
             )
@@ -1056,6 +1057,7 @@ async fn live_deepseek_agent_tool_cycle() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(feature = "desktop")]
 #[tokio::test]
 #[ignore = "Requires LUMO_REAL_CODEX, LUMO_NATIVE_CODEX_HOME and LUMO_KNOWLEDGE_BINARY"]
 async fn real_codex_retrieves_mixed_documents_through_read_only_knowledge_mcp() {
@@ -1696,6 +1698,10 @@ async fn configured_peer(
                 base_url: "http://127.0.0.1:1/v1".into(),
                 model: "fixture".into(),
                 has_key: true,
+                headers: std::collections::BTreeMap::from([
+                    ("X-Model-Credential".into(), "fixture-header-secret".into()),
+                    ("X-Protocol-Version".into(), "1".into()),
+                ]),
             })
         } else {
             None
@@ -1760,7 +1766,7 @@ async fn deveco_acp_explains_agreement_refusals() {
         let events = collect(&p, rx, true).await;
         assert!(!events.iter().any(|event| event.kind == "text"));
         assert_eq!(events.last().unwrap().data, json!({
-            "status":"error", "error":crate::deveco_auth::AGREEMENT_REQUIRED
+            "status":"error", "error":crate::deveco_agreement::AGREEMENT_REQUIRED
         }));
     }
     let (p, rx) = peer("acp", "deveco-quoted-agreement", None).await;
@@ -2022,10 +2028,16 @@ async fn crashes_are_errors_and_cancellation_settles_pending_rpc() {
 #[tokio::test]
 async fn codex_custom_profile_is_passed_to_child_without_global_config_changes() {
     let (p, rx) = peer("codex", "profile", None).await;
-    assert_eq!(
-        collect(&p, rx, true).await.last().unwrap().data["status"],
-        "completed"
-    );
+    p.emit("notice", json!({"message":"Credential fixture-header-secret rejected"}));
+    p.emit("log", json!({"text":format!("{}fixture-header-secret", "x".repeat(3991))}));
+    p.emit("text", json!({"id":"header-test", "text":"Step 1", "delta":false}));
+    let events = collect(&p, rx, true).await;
+    assert_eq!(events.last().unwrap().data["status"], "completed");
+    assert!(events.iter().any(|event| event.kind == "notice"
+        && event.data["message"] == "Credential [redacted] rejected"));
+    assert!(events.iter().any(|event| event.kind == "log"
+        && event.data["text"].as_str().is_some_and(|line| line.len() == 4000 && !line.contains("fixture-"))));
+    assert!(events.iter().any(|event| event.kind == "text" && event.data["text"] == "Step 1"));
 }
 
 #[tokio::test]
@@ -2749,7 +2761,7 @@ async fn silent_model_watchdog_closes_the_turn_without_replaying_tools() {
         Arc::new(move |e| {
             let _ = tx.send(e);
         }),
-        None,
+
         false,
         None,
     )
@@ -2797,7 +2809,7 @@ async fn upstream_502_watchdog_reports_the_cause_and_never_replays_the_failed_tu
     let fixture=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/connection-peer.mjs");
     let request:RunRequest=serde_json::from_value(json!({"runId":"connection-test","sessionId":"connection-test","cwd":root,"prompt":"HOLD","agent":{"id":"connection-test","name":"connection-test","protocol":"codex","command":"node","args":[fixture],"env":{"LUMO_QA_CONNECTION_LOG":log}}})).unwrap();
     let (tx,mut rx)=mpsc::unbounded_channel();
-    let p=launch_context(request,None,std::env::var("PATH").unwrap(),Arc::new(move|e|{let _=tx.send(e);}),None,false,None).await.unwrap();
+    let p=launch_context(request,None,std::env::var("PATH").unwrap(),Arc::new(move|e|{let _=tx.send(e);}),false,None).await.unwrap();
     execute(p.clone()).await.unwrap();
     timeout(Duration::from_secs(5),async{while let Some(event)=rx.recv().await{if event.kind=="text"{break}}}).await.unwrap();
     p.emit("notice",json!({"willRetry":true,"error":{"message":"Reconnecting... 1/5","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":502}}}}));
