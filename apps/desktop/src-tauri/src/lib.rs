@@ -284,6 +284,7 @@ fn append_user_cli_paths(paths: &mut Vec<PathBuf>, home: &std::path::Path) {
         ".local/share/mise/shims",
         ".bun/bin",
         ".local/share/pnpm",
+        ".kimi-code/bin",
     ] {
         let candidate = home.join(folder);
         if !paths.contains(&candidate) {
@@ -4067,6 +4068,7 @@ mod agent_discovery_tests {
         assert_eq!(paths[0], first);
         assert!(paths.contains(&root.join(".nvm/versions/node/v26.0.0/bin")));
         assert!(paths.contains(&root.join(".volta/bin")));
+        assert!(paths.contains(&root.join(".kimi-code/bin")));
         assert_eq!(
             std::fs::canonicalize(
                 resolve_command(

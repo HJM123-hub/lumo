@@ -7,6 +7,8 @@ mod cline_mcp;
 mod desktop_agents;
 #[path = "engine_tests/hermes.rs"]
 mod hermes;
+#[path = "engine_tests/kimi_code.rs"]
+mod kimi_code;
 #[path = "engine_tests/a2a_stream.rs"]
 mod a2a_stream;
 #[path = "engine_tests/acp_history.rs"]

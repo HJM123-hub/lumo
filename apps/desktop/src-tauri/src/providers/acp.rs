@@ -61,11 +61,16 @@ impl ProviderAdapter for Acp {
             let mcp = if crate::desktop_agents::cline_mcp::uses_settings(r) {
                 vec![]
             } else {
+                let capabilities = if r.agent.id == "kimi-code" {
+                    json!({"http":true,"sse":true})
+                } else {
+                    init["agentCapabilities"]["mcpCapabilities"].clone()
+                };
                 crate::mcp::normalize(
-                &r.mcp_servers,
-                "acp",
-                Some(&init["agentCapabilities"]["mcpCapabilities"]),
-                |message| p.emit("notice", json!({"message":message})),
+                    &r.mcp_servers,
+                    "acp",
+                    Some(&capabilities),
+                    |message| p.emit("notice", json!({"message":message})),
                 )
             };
             let mut params = json!({"cwd":r.cwd,"mcpServers":mcp});
