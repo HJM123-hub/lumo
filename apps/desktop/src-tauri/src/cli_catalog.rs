@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn covers_every_built_in_without_substituting_unrelated_packages() {
         let c = Catalog::bundled().unwrap();
-        assert_eq!(c.agents.len(), 17);
+        assert_eq!(c.agents.len(), 18);
         for id in [
             "codex",
             "claude",
@@ -504,6 +504,7 @@ mod tests {
             "hermes",
             "cline",
             "kimi",
+            "kimi-code",
         ] {
             assert!(c.agents.iter().any(|a| a.id == id), "{id}");
         }

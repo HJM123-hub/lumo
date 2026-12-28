@@ -58,10 +58,15 @@ impl ProviderAdapter for Acp {
             if init["protocolVersion"] != 1 {
                 return Err("ACP 版本不兼容".into());
             }
+            let capabilities = if r.agent.id == "kimi-code" {
+                json!({"http":true,"sse":true})
+            } else {
+                init["agentCapabilities"]["mcpCapabilities"].clone()
+            };
             let mcp = crate::mcp::normalize(
                 &r.mcp_servers,
                 "acp",
-                Some(&init["agentCapabilities"]["mcpCapabilities"]),
+                Some(&capabilities),
                 |message| p.emit("notice", json!({"message":message})),
             );
             let mut params = json!({"cwd":r.cwd,"mcpServers":mcp});

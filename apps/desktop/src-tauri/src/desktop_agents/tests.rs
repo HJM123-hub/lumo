@@ -7,6 +7,7 @@ fn agent(id: &str) -> Agent {
         "omp" => ("omp", vec!["acp"]),
         "hermes" => ("hermes", vec!["acp"]),
         "kimi" => ("kimi", vec!["acp"]),
+        "kimi-code" => ("kimi", vec!["acp"]),
         _ => unreachable!(),
     };
     serde_json::from_value(
@@ -23,6 +24,7 @@ fn only_unmodified_builtin_launches_can_reuse_a_desktop_runtime() {
         "hermes",
         "cline",
         "kimi",
+        "kimi-code",
     ] {
         let original = agent(id);
         assert!(default_agent(&original));
@@ -51,7 +53,7 @@ async fn standalone_cli_precedes_installed_desktop_and_custom_commands_never_fal
         crate::data_paths::scratch(&format!("desktop-cli-priority-{}", uuid::Uuid::new_v4()))
             .unwrap();
     let path = temp.path().to_str().unwrap();
-    for id in ["pi", "omp", "hermes", "cline", "kimi"] {
+    for id in ["pi", "omp", "hermes", "cline", "kimi", "kimi-code"] {
         let mut a = agent(id);
         let file = temp.path().join(format!(
             "{}{}",
@@ -155,4 +157,18 @@ async fn bundled_acp_probe_preserves_flags_and_environment_without_creating_sess
     assert!(crate::cli_install::probe::verify_acp(&a, "/usr/bin:/bin")
         .await
         .is_err());
+}
+
+#[tokio::test]
+#[ignore = "requires the installed official Kimi Code CLI; no model inference"]
+async fn installed_kimi_code_initializes_and_preserves_native_login_errors() {
+    let root = crate::data_paths::scratch(&format!("kimi-code-live-{}", uuid::Uuid::new_v4())).unwrap();
+    let mut launch = agent("kimi-code");
+    let path = crate::prepare_agent_launch(&mut launch, &crate::shell_path()).await.unwrap();
+    assert!(!is_bridge(&launch));
+    assert!(!crate::cli_install::probe::verify_acp(&launch, &path).await.unwrap().is_empty());
+    match crate::engine::discover_models(launch, root.path().to_string_lossy().into_owned(), path, None, None).await {
+        Ok(items) => { eprintln!("Kimi Code native catalog: {} models", items.len()); assert!(!items.is_empty(), "the authenticated CLI must expose its native model catalog"); },
+        Err(error) => { assert!(error.to_lowercase().contains("auth") || error.contains("登录"), "native login must remain explicit: {error}"); eprintln!("Kimi Code requires native login; no model inference requested"); },
+    }
 }

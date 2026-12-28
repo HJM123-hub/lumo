@@ -11,6 +11,7 @@ pub(crate) fn default_agent(agent: &Agent) -> bool {
         "hermes" => ("hermes", &["acp"]),
         "cline" => ("cline", &["--acp"]),
         "kimi" => ("kimi", &["acp"]),
+        "kimi-code" => ("kimi", &["acp"]),
         _ => return false,
     };
     agent.protocol == "acp"
@@ -33,6 +34,15 @@ struct Candidate {
     root: PathBuf,
     entry: &'static str,
     marker: &'static str,
+}
+
+#[cfg(target_os = "macos")]
+fn applications() -> impl Iterator<Item = PathBuf> {
+    crate::user_home::directory()
+        .ok()
+        .map(|home| home.join("Applications"))
+        .into_iter()
+        .chain([PathBuf::from("/Applications")])
 }
 
 fn candidates(_agent: &Agent) -> Vec<Candidate> {
@@ -112,7 +122,15 @@ pub(crate) async fn detect(agent: &Agent, path: &str) -> Value {
     let failed = |detail: String| json!({"id":agent.id,"installed":false,"desktopBundle":true,"readiness":"unavailable","detail":detail});
     let command = match locate(agent) {
         Ok(Some(command)) => command,
-        Ok(None) => return json!({"id":agent.id,"installed":false,"detail":guide(agent)}),
+        Ok(None) => {
+            #[cfg(target_os = "macos")]
+            if agent.id == "kimi-code" && applications().any(|root| root.join("Kimi Code.app/Contents/MacOS/Kimi Code").is_file()) {
+                let mut result = failed(format!("已找到 Kimi Code 桌面版，此安装包没有可独立启动的 ACP 入口。{}", guide(agent)));
+                result["version"] = json!("Kimi Code 桌面版");
+                return result;
+            }
+            return json!({"id":agent.id,"installed":false,"detail":guide(agent)});
+        }
         Err(detail) => return failed(detail),
     };
     let mut launch = agent.clone();
