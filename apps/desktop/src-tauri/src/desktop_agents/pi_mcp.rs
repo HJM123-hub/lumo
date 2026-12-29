@@ -40,7 +40,9 @@ pub(crate) fn uses_settings(req: &RunRequest) -> bool {
 }
 
 fn installation_for(command: &str) -> Option<(PathBuf, PathBuf)> {
-    let command = dunce::canonicalize(command).ok()?;
+    // Compare canonical paths before simplifying them. On Windows only the
+    // longer child path may need the extended-length prefix.
+    let command = fs::canonicalize(command).ok()?;
     let parent = command.parent()?;
     let candidates = command.ancestors().skip(1).map(Path::to_owned).chain([
         parent.join("node_modules/@earendil-works/pi-coding-agent"),
@@ -60,11 +62,12 @@ fn installation_for(command: &str) -> Option<(PathBuf, PathBuf)> {
         let Some(metadata) = fs::read(root.join("package.json")).ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else { continue; };
         if metadata["name"] != "@earendil-works/pi-coding-agent" { continue; }
-        let root = dunce::canonicalize(root).ok()?;
-        if command.starts_with(&root) { return Some((root, command)); }
+        let root = fs::canonicalize(root).ok()?;
+        let resolved = |file: &Path| (dunce::simplified(&root).to_owned(), dunce::simplified(file).to_owned());
+        if command.starts_with(&root) { return Some(resolved(&command)); }
         let bin = metadata["bin"].as_str().or_else(|| metadata["bin"]["pi"].as_str())?;
-        let entry = dunce::canonicalize(root.join(bin)).ok()?;
-        if entry.is_file() && entry.starts_with(&root) { return Some((root, entry)); }
+        let entry = fs::canonicalize(root.join(bin)).ok()?;
+        if entry.is_file() && entry.starts_with(&root) { return Some(resolved(&entry)); }
     }
     None
 }
@@ -145,7 +148,15 @@ pub(crate) fn configure(
     let extension = lease.directory.join("extension.mjs");
     private_write(&extension, EXTENSION.as_bytes(), false)?;
     let launcher = lease.directory.join("pi-launch.mjs");
-    let source = format!("import {{spawn}} from 'node:child_process';\nconst args=process.argv.slice(2);\nif(args.includes('--mode'))args.push('--extension',{});\nconst child=spawn({},[{},...args],{{stdio:'inherit',env:process.env}});\nfor(const signal of ['SIGTERM','SIGINT','SIGHUP'])process.on(signal,()=>child.kill(signal));\nchild.on('error',()=>process.exit(1));\nchild.on('exit',(code)=>process.exit(code??1));\n",serde_json::to_string(&extension).unwrap(),serde_json::to_string(&node).unwrap(),serde_json::to_string(&entry).unwrap());
+    // Node 22 can fail its second realpath pass on a Windows extended-length
+    // path (EISDIR on the drive). The main file was already canonicalized
+    // and checked against the package above. Keep dependency resolution intact.
+    let main_option = if cfg!(windows) && entry.to_string_lossy().starts_with(r"\\?\") {
+        "'--preserve-symlinks-main',"
+    } else {
+        ""
+    };
+    let source = format!("import {{spawn}} from 'node:child_process';\nconst args=process.argv.slice(2);\nif(args.includes('--mode'))args.push('--extension',{});\nconst child=spawn({},[{main_option}{},...args],{{stdio:'inherit',env:process.env}});\nfor(const signal of ['SIGTERM','SIGINT','SIGHUP'])process.on(signal,()=>child.kill(signal));\nchild.on('error',()=>process.exit(1));\nchild.on('exit',(code)=>process.exit(code??1));\n",serde_json::to_string(&extension).unwrap(),serde_json::to_string(&node).unwrap(),serde_json::to_string(&entry).unwrap());
     private_write(&launcher, source.as_bytes(), false)?;
     #[cfg(unix)]
     let wrapper = {
