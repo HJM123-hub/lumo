@@ -119,7 +119,6 @@ async fn installed_pi_roam_mcp_desktop_pool_and_cli_restart() {
             Arc::new(move |event| {
                 let _ = tx.send(event);
             }),
-            None,
             true,
             None,
         )

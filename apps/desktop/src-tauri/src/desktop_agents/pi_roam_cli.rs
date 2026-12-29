@@ -51,14 +51,20 @@ fn package_for(command: &str) -> Option<PathBuf> {
     })
 }
 
-pub(crate) async fn prepare(agent: &mut Agent, path: &str) -> Result<(), String> {
+pub(crate) async fn prepare(agent: &mut Agent, base: &str) -> Result<String, String> {
+    // Use the same current paths for detection, model discovery and task launch.
+    // An explicit PATH stays authoritative, including an intentionally empty one.
+    let search = match agent.env.get("PATH") {
+        Some(path) => path.clone(),
+        None => crate::agent_launch_path::refreshed_agent_path(base).await,
+    };
     if super::pi_roam::is_bridge(agent) {
-        return Ok(());
+        return Ok(search);
     }
-    let search = agent.env.get("PATH").map(String::as_str).unwrap_or(path);
-    let Some(command) = crate::resolve_command(&agent.command, search) else {
+    let Some(command) = crate::resolve_command(&agent.command, &search) else {
         if super::default_agent(agent) {
-            return super::prepare(agent);
+            super::prepare(agent)?;
+            return Ok(search);
         }
         return Err("找不到指定的 Pi Roam CLI，请检查可执行文件路径。".into());
     };
@@ -73,14 +79,14 @@ pub(crate) async fn prepare(agent: &mut Agent, path: &str) -> Result<(), String>
                 "node"
             }))
         })
-        .or_else(|| crate::resolve_command("node", search))
+        .or_else(|| crate::resolve_command("node", &search))
         .ok_or("Pi Roam CLI 需要 Node.js 26.15.1 或更新版本。")?;
     let mut probe = Command::new(&node);
     probe
         .arg(package.join("dist/pi-roam.js"))
         .args(["paths", "--json"])
         .args(&agent.args)
-        .env("PATH", search)
+        .env("PATH", &search)
         .envs(&agent.env)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
@@ -99,20 +105,18 @@ pub(crate) async fn prepare(agent: &mut Agent, path: &str) -> Result<(), String>
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .ok_or("Pi Roam CLI 未返回有效数据目录。")?;
-    super::pi_roam::apply_runtime(agent, &node, &package, data.join("server.sock"))
+    super::pi_roam::apply_runtime(agent, &node, &package, data.join("server.sock"))?;
+    Ok(search)
 }
 
 pub(crate) async fn detect(agent: &Agent, path: &str) -> Value {
-    let bundled = crate::resolve_command(
-        &agent.command,
-        agent.env.get("PATH").map(String::as_str).unwrap_or(path),
-    )
-    .is_none();
     let mut launch = agent.clone();
-    if let Err(error) = prepare(&mut launch, path).await {
-        return json!({"id":agent.id,"installed":false,"readiness":"unavailable","detail":error});
-    }
-    match crate::cli_install::probe::verify_acp(&launch, path).await {
+    let search = match prepare(&mut launch, path).await {
+        Ok(search) => search,
+        Err(error) => return json!({"id":agent.id,"installed":false,"readiness":"unavailable","detail":error}),
+    };
+    let bundled = crate::resolve_command(&agent.command, &search).is_none();
+    match crate::cli_install::probe::verify_acp(&launch, &search).await {
         Ok(version) => json!({"id":agent.id,"installed":true,"desktopBundle":bundled,
             "path":launch.command,"version":format!("Pi Roam {version}"),"readiness":"unknown",
             "detail":"已连接 Pi Roam 原生服务，沿用其账号与模型；支持 Lumo MCP。"}),
