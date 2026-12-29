@@ -9,6 +9,7 @@ pub(crate) mod pi_roam_cli;
 pub(crate) mod pi_mcp;
 pub(crate) mod cline;
 pub(crate) mod cline_mcp;
+pub(crate) mod kimi;
 pub(crate) use cline::configure;
 pub(crate) use cline::settings_path as cline_settings_path;
 
@@ -30,6 +31,9 @@ pub(crate) fn default_agent(agent: &Agent) -> bool {
 }
 
 pub(crate) fn guide(agent: &Agent) -> String {
+    if agent.id == "kimi" {
+        return "请安装并打开 Kimi 聊天桌面版，在其中登录并打开一次本地 Agent。独立 CLI 请在「安装管理」中选择 Kimi Code；同名 kimi CLI 不代表已安装聊天桌面运行时。".into();
+    }
     if agent.id == "pi-roam" { return "请安装并打开官方 Pi Roam，在其中配置模型并启动本地服务，再回到 Lumo 重新检测。Pi Roam 与独立 Pi (ACP) 是不同连接。".into(); }
     format!("未找到兼容的本地 Agent 运行时。可在「安装管理」中选择 {} 安装独立 CLI，或在「配置」中指定兼容入口。", agent.name)
 }
@@ -59,6 +63,12 @@ fn candidates(agent: &Agent) -> Vec<Candidate> {
     #[cfg(target_os = "macos")]
     if agent.id == "pi-roam" { return applications().map(|root| pi_roam::candidate(root.join("Pi Roam.app"))).collect(); }
     let mut candidates = Vec::new();
+    #[cfg(target_os = "macos")]
+    if agent.id == "kimi" {
+        return applications()
+            .map(|applications| kimi::candidate(applications.join("Kimi.app")))
+            .collect();
+    }
     #[cfg(target_os = "macos")]
     if agent.id == "hermes" {
         return applications().map(|applications| Candidate {
@@ -108,6 +118,9 @@ fn candidates(agent: &Agent) -> Vec<Candidate> {
 }
 
 fn entry(candidate: &Candidate) -> Option<PathBuf> {
+    if candidate.entry == kimi::NODE {
+        return kimi::entry(candidate);
+    }
     if candidate.entry == pi_roam::NODE { return pi_roam::locate_in(&candidate.root); }
     let root = dunce::canonicalize(&candidate.root).ok()?;
     let path = root.join(candidate.entry);
@@ -201,6 +214,9 @@ pub(crate) fn automatic_candidate(agent: &Agent) -> bool {
 }
 
 fn apply(agent: &mut Agent, command: String) -> Result<(), String> {
+    if agent.id == "kimi" {
+        return kimi::apply(agent, &command);
+    }
     if agent.id == "pi-roam" { return pi_roam::apply(agent, &command); }
     if agent.id == "hermes" {
         // Match the desktop's backend environment so bundled Node and other
@@ -244,10 +260,23 @@ pub(crate) async fn detect(agent: &Agent, path: &str) -> Value {
         Ok(Some(command)) => command,
         Ok(None) => {
             #[cfg(target_os = "macos")]
-            if agent.id == "kimi-code" && applications().any(|root| root.join("Kimi Code.app/Contents/MacOS/Kimi Code").is_file()) {
-                let mut result = failed(format!("已找到 Kimi Code 桌面版，此安装包没有可独立启动的 ACP 入口。{}", guide(agent)));
-                result["version"] = json!("Kimi Code 桌面版");
-                return result;
+            for (id, app, binary) in [
+                ("kimi", "Kimi", "Kimi"),
+                ("kimi-code", "Kimi Code", "Kimi Code"),
+            ] {
+                if agent.id == id
+                    && applications().any(|root| {
+                        root.join(format!("{app}.app/Contents/MacOS/{binary}"))
+                            .is_file()
+                    })
+                {
+                    let mut result = failed(format!(
+                        "已找到 {app} 桌面版，此安装包没有可独立启动的 ACP 入口。{}",
+                        guide(agent)
+                    ));
+                    result["version"] = json!(format!("{app} 桌面版"));
+                    return result;
+                }
             }
             return json!({"id":agent.id,"installed":false,"detail":guide(agent)});
         }
@@ -275,7 +304,7 @@ pub(crate) async fn detect(agent: &Agent, path: &str) -> Value {
     match result {
         Ok(version) => json!({
             "id":agent.id,"installed":true,"desktopBundle":true,"path":command,
-            "version":format!("{} 桌面版 · 内置 Agent {version}",agent.name),
+            "version":format!("{} 桌面版 · 内置 Agent {version}",if agent.id == "kimi" { "Kimi 聊天" } else { &agent.name }),
             "readiness":"unknown",
             "detail":"已验证桌面版内置 Agent 的 ACP 入口；沿用其账号与模型配置，首次对话将验证模型访问。也可安装独立 CLI。"
         }),

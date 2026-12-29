@@ -606,6 +606,9 @@ async fn detect_agents(state: State<'_, Hub>, agents: Vec<Agent>) -> Result<Vec<
             if a.protocol == "a2a" {
                 return a2a::detection(root.parent().expect("Agent state root"), &a).await;
             }
+            if a.id == "kimi" && desktop_agents::default_agent(&a) {
+                return desktop_agents::detect(&a, &path).await;
+            }
             if desktop_agents::pi_roam_cli::native_agent(&a) {
                 return desktop_agents::pi_roam_cli::detect(&a, &path).await;
             }
@@ -867,6 +870,9 @@ async fn provider_account_login(
     sign_out: Option<bool>,
     restart: Option<bool>,
 ) -> Result<Value, String> {
+    if agent.id == "kimi" && desktop_agents::default_agent(&agent) {
+        return Err("此连接沿用 Kimi 聊天桌面版的登录。请在 Kimi 应用中切换账号，再回到 Lumo 重新检测和刷新模型。".into());
+    }
     agent_storage::validate_instance(&agent)?;
     let usage = state.installations.use_cli(&agent.id)?;
     let root = state.file.parent().ok_or("应用目录不存在")?;
