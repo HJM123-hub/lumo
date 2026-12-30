@@ -9,7 +9,8 @@ import {
 } from "@lumo/protocol/team-collaboration";
 import { ArrowUpRight, Download, Link2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { call, errorText } from "../lib/bridge";
+import { errorText } from "../lib/bridge";
+import { teamCall, useTeamComputer } from "../lib/computer-teams";
 import { t } from "../lib/i18n";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { Modal } from "./Modal";
@@ -19,6 +20,7 @@ import { TeamTaskStatus } from "./TeamTaskFlow";
 import "./TeamCollaboration.less";
 
 function useDeliveryDownload(taskId: string) {
+  const deviceId = useTeamComputer();
   const [loading, setLoading] = useState("");
   const [error, setError] = useState("");
   async function download(artifact: string, preview = false) {
@@ -27,7 +29,7 @@ function useDeliveryDownload(taskId: string) {
     setError("");
     try {
       const { name, chunks } = await readTeamDeliveryFile((offset) =>
-        call<CollaborationDeliveryFilePage>("team_collaboration_delivery_access", {
+        teamCall<CollaborationDeliveryFilePage>(deviceId, "team_collaboration_delivery_access", {
           request: { action: preview ? "preview" : "read", taskId, artifact, offset },
         }),
       );
@@ -303,6 +305,7 @@ export function TeamDeliveryReview({
   onClose: () => void;
   onSubmit: (summary: string, artifactIds: string[], revision: number) => void;
 }) {
+  const deviceId = useTeamComputer();
   const [reviewRevision, setReviewRevision] = useState(revision);
   const [reload, setReload] = useState(0);
   const [draft, setDraft] = useState<CollaborationDeliveryDraft>();
@@ -312,7 +315,7 @@ export function TeamDeliveryReview({
   const stale = reviewRevision !== revision;
   useEffect(() => {
     let active = true;
-    void call<CollaborationDeliveryDraft>("team_collaboration_delivery_access", {
+    void teamCall<CollaborationDeliveryDraft>(deviceId, "team_collaboration_delivery_access", {
       request: { action: "draft", taskId },
     }).then(
       (next) => {
@@ -327,7 +330,7 @@ export function TeamDeliveryReview({
     return () => {
       active = false;
     };
-  }, [taskId, reload]);
+  }, [deviceId, taskId, reload]);
 
   function refresh() {
     setReviewRevision(revision);

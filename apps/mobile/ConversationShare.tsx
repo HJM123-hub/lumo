@@ -1,12 +1,9 @@
 import type { TextInput } from "react-native";
-import {
-  Action as MobileAction,
-  ControlSwitch,
-  SelectTrigger,
-  ThemedTextInput,
-} from "./MobileControls";
+import { Action, ControlSwitch, ThemedTextInput } from "./MobileControls";
+import { FieldInput, SelectTrigger } from "./MobileFormControls";
 import { compactControl } from "./mobile-control-size";
 import { NavigationModal } from "./NavigationModal";
+import { MobileHeaderButton, MobilePageHeader } from "./MobilePageHeader";
 import { useBrowserOverlayBack } from "./navigation";
 import { localize, mobileLanguage } from "./mobile-copy";
 import {
@@ -83,33 +80,6 @@ const agentLogos: Record<string, number> = {
   zcode: require("../desktop/public/agent-logos/zcode.png"),
 };
 
-function Action({
-  label,
-  icon,
-  onPress,
-  disabled,
-  kind = "plain",
-}: {
-  label: string;
-  icon?: ComponentProps<typeof Ionicons>["name"];
-  onPress: () => void;
-  disabled?: boolean;
-  kind?: "plain" | "primary" | "danger" | "muted";
-}) {
-  return (
-    <MobileAction
-      title={label}
-      icon={icon}
-      iconOnly={!!icon}
-      disabled={disabled}
-      onPress={onPress}
-      destructive={kind === "danger"}
-      muted={kind === "muted"}
-      variant={kind === "primary" ? "primary" : "quiet"}
-    />
-  );
-}
-
 function Expiry({
   value,
   onChange,
@@ -153,12 +123,20 @@ function Expiry({
   return (
     <>
       {iconOnly ? (
-        <Action icon="pencil-outline" label={label} disabled={disabled} onPress={openPicker} />
+        <Action
+          plain
+          iconOnly
+          icon="pencil-outline"
+          title={label}
+          disabled={disabled}
+          onPress={openPicker}
+        />
       ) : (
         <SelectTrigger
           accessibilityLabel={label}
           accessibilityValue={{ text: expiration }}
-          label={localize("有效期至 {1}", "Expires {1}", expiration)}
+          aria-haspopup="dialog"
+          value={localize("有效期至 {1}", "Expires {1}", expiration)}
           icon="calendar-outline"
           expanded={open}
           disabled={disabled}
@@ -199,21 +177,19 @@ function Expiry({
             </ScrollView>
             <View style={styles.actions}>
               <Text style={styles.muted}>{localize("时间", "Time")}</Text>
-              <ThemedTextInput
+              <FieldInput
                 accessibilityLabel={localize("小时", "Hour")}
                 inputMode="numeric"
                 maxLength={2}
-                containerStyle={styles.clockField}
                 style={styles.clock}
                 value={clock.hour}
                 onChangeText={(hour) => setClock({ ...clock, hour: hour.replace(/\D/g, "") })}
               />
               <Text style={styles.text}>:</Text>
-              <ThemedTextInput
+              <FieldInput
                 accessibilityLabel={localize("分钟", "Minute")}
                 inputMode="numeric"
                 maxLength={2}
-                containerStyle={styles.clockField}
                 style={styles.clock}
                 value={clock.minute}
                 onChangeText={(minute) => setClock({ ...clock, minute: minute.replace(/\D/g, "") })}
@@ -221,10 +197,9 @@ function Expiry({
             </View>
             {!!error && <Text style={styles.muted}>{error}</Text>}
             <View style={styles.actions}>
-              <Action label={localize("取消", "Cancel")} onPress={() => setOpen(false)} />
+              <Action plain title={localize("取消", "Cancel")} onPress={() => setOpen(false)} />
               <Action
-                label={localize("确定到期时间", "Confirm expiration")}
-                kind="primary"
+                title={localize("确定到期时间", "Confirm expiration")}
                 disabled={!!error}
                 onPress={() => {
                   onChange(time);
@@ -279,7 +254,8 @@ export function MobileShareMessageControls({
         )}
         {!web && (
           <Action
-            label={
+            plain
+            title={
               annotating
                 ? localize("完成标注", "Finish marking")
                 : localize("标注文字", "Mark text")
@@ -357,7 +333,8 @@ function ShareMessage({
         </View>
         {!web && (
           <Action
-            label={
+            plain
+            title={
               annotating
                 ? localize("完成标注", "Finish marking")
                 : localize("标注文字", "Mark text")
@@ -369,7 +346,8 @@ function ShareMessage({
         {annotating && <NativeShareText row={row} draft={draft} preview />}
         {row.truncated && (
           <Action
-            label={localize("读取剩余正文", "Load remaining text")}
+            plain
+            title={localize("读取剩余正文", "Load remaining text")}
             disabled={draft.working}
             onPress={() => void draft.readMore(row)}
           />
@@ -447,7 +425,8 @@ function NativeShareText({
         >
           {masks.length ? (
             <Action
-              label={localize("取消遮盖", "Undo redaction")}
+              plain
+              title={localize("取消遮盖", "Undo redaction")}
               disabled={draft.working}
               onPress={() => {
                 input.current?.blur();
@@ -457,9 +436,10 @@ function NativeShareText({
             />
           ) : (
             <>
-              <Action label={localize("遮盖", "Redact")} onPress={() => choose("mask")} />
+              <Action plain title={localize("遮盖", "Redact")} onPress={() => choose("mask")} />
               <Action
-                label={localize("仅保留选区", "Keep selection only")}
+                plain
+                title={localize("仅保留选区", "Keep selection only")}
                 onPress={() => choose("keep")}
               />
             </>
@@ -468,7 +448,8 @@ function NativeShareText({
       )}
       {!preview && row.truncated && (
         <Action
-          label={localize("读取剩余正文", "Load remaining text")}
+          plain
+          title={localize("读取剩余正文", "Load remaining text")}
           disabled={draft.working}
           onPress={() => void draft.readMore(row)}
         />
@@ -568,26 +549,26 @@ export function MobileShareSelectionHeader({
   const { draft, onClose, motion } = share;
   return (
     <Animated.View style={{ opacity: motion }}>
-      <View style={styles.toolbar}>
-        <Text accessibilityRole="header" style={[styles.heading, styles.grow]}>
-          {localize("选择分享消息", "Choose messages to share")}
-        </Text>
-        <View style={styles.actions}>
-          <Text style={styles.muted}>{localize("全选消息", "Select all messages")}</Text>
-          <ControlSwitch
-            accessibilityLabel={localize("全选消息", "Select all messages")}
-            value={draft.allSelected}
-            disabled={draft.working || !draft.messages.length}
-            onValueChange={() => void draft.toggleAll()}
-          />
-        </View>
-        <Action icon="close" label={localize("取消分享", "Cancel share")} onPress={onClose} />
-      </View>
+      <MobilePageHeader
+        title={localize("选择分享消息", "Select messages")}
+        leading={{ icon: "close", label: localize("取消分享", "Cancel share"), onPress: onClose }}
+        actions={
+          <View style={styles.actions}>
+            <Text style={styles.muted}>{localize("全选", "Select all")}</Text>
+            <ControlSwitch
+              accessibilityLabel={localize("全选消息", "Select all messages")}
+              value={draft.allSelected}
+              disabled={draft.working || !draft.messages.length}
+              onValueChange={() => void draft.toggleAll()}
+            />
+          </View>
+        }
+      />
       <View style={styles.range}>
         <View style={styles.line} />
         <Action
-          label={localize("从这里选到最后一条", "Select from here to the end")}
-          kind="muted"
+          plain
+          title={localize("从这里选到最后一条", "Select from here to the end")}
           disabled={!draft.started || draft.working}
           onPress={() => {
             const id = boundary();
@@ -620,13 +601,13 @@ export function MobileShareSelectionFooter({ share }: { share: MobileShareMode }
         </Text>
         {!draft.started && draft.error && !draft.working && (
           <Action
-            label={localize("重试", "Retry")}
+            plain
+            title={localize("重试", "Retry")}
             onPress={() => void draft.readHistory("initial")}
           />
         )}
         <Action
-          label={localize("预览分享", "Preview share")}
-          kind="primary"
+          title={localize("预览分享", "Preview share")}
           disabled={
             !draft.included.length || draft.working || draft.included.length > shareLimits.messages
           }
@@ -715,42 +696,59 @@ export function ConversationShare({ share }: { share: MobileShareMode }) {
           },
         ]}
       >
-        <View style={[styles.toolbar, styles.previewToolbar]}>
-          {!draft.published && (
-            <Action
-              icon="chevron-back"
-              label={localize("返回选择", "Back to selection")}
-              onPress={() => showPreview(false)}
-              disabled={draft.working}
-            />
-          )}
-          <Text accessibilityRole="header" style={[styles.heading, styles.grow]}>
-            {draft.published
+        <MobilePageHeader
+          title={
+            draft.published
               ? localize("分享链接已生成", "Share link created")
-              : localize("分享预览", "Share preview")}
-          </Text>
-          {!draft.published && (
-            <MobileAction
-              title={raw ? localize("预览", "Preview") : localize("原文", "Source")}
-              accessibilityLabel={
-                raw
-                  ? localize("查看格式预览", "Preview formatting")
-                  : localize("核对发布原文", "Review source text")
-              }
-              icon={raw ? "eye-outline" : "code-slash-outline"}
-              variant="quiet"
-              onPress={() => setRaw((current) => !current)}
-            />
-          )}
-          <Action
-            icon={draft.published ? "checkmark" : "close"}
-            label={
-              draft.published ? localize("完成", "Done") : localize("取消分享", "Cancel share")
-            }
-            onPress={onClose}
-            disabled={draft.working}
-          />
-        </View>
+              : localize("分享预览", "Share preview")
+          }
+          leading={
+            draft.published
+              ? {
+                  icon: "checkmark",
+                  label: localize("完成", "Done"),
+                  onPress: onClose,
+                  disabled: draft.working,
+                }
+              : {
+                  icon: "chevron-back",
+                  label: localize("返回选择", "Back to selection"),
+                  onPress: () => showPreview(false),
+                  disabled: draft.working,
+                }
+          }
+          actions={
+            !draft.published && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    raw
+                      ? localize("查看格式预览", "Preview formatting")
+                      : localize("核对发布原文", "Review source text")
+                  }
+                  style={({ pressed }) => [styles.formatButton, pressed && styles.selected]}
+                  onPress={() => setRaw((current) => !current)}
+                >
+                  <Ionicons
+                    name={raw ? "eye-outline" : "code-slash-outline"}
+                    size={16}
+                    color={colors.secondary}
+                  />
+                  <Text style={styles.actionText}>
+                    {raw ? localize("预览", "Preview") : localize("原文", "Source")}
+                  </Text>
+                </Pressable>
+                <MobileHeaderButton
+                  icon="close"
+                  label={localize("取消分享", "Cancel share")}
+                  onPress={onClose}
+                  disabled={draft.working}
+                />
+              </>
+            )
+          }
+        />
         {draft.published ? (
           <View style={styles.result}>
             <Text style={styles.muted}>
@@ -765,13 +763,13 @@ export function ConversationShare({ share }: { share: MobileShareMode }) {
             </Text>
             <View style={styles.actions}>
               <Action
-                label={copied ? localize("已复制", "Copied") : localize("复制链接", "Copy link")}
-                kind="primary"
+                title={copied ? localize("已复制", "Copied") : localize("复制链接", "Copy link")}
                 onPress={() => copyLink(draft.published!.url, () => setCopied(true))}
               />
               {!web && (
                 <Action
-                  label={localize("发送链接", "Send link")}
+                  plain
+                  title={localize("发送链接", "Send link")}
                   onPress={() => void Share.share({ message: draft.published!.url })}
                 />
               )}
@@ -786,7 +784,7 @@ export function ConversationShare({ share }: { share: MobileShareMode }) {
             >
               <View style={styles.fields}>
                 <View style={styles.titleRow}>
-                  <ThemedTextInput
+                  <FieldInput
                     accessibilityLabel={localize("分享标题", "Share title")}
                     placeholder={draft.content.title}
                     style={styles.title}
@@ -848,12 +846,11 @@ export function ConversationShare({ share }: { share: MobileShareMode }) {
                   {localize("任何拿到链接的人都能查看。", "Anyone with the link can view.")}
                 </Text>
                 <Action
-                  label={
+                  title={
                     draft.working
                       ? localize("发布中…", "Publishing…")
                       : localize("发布分享", "Publish share")
                   }
-                  kind="primary"
                   disabled={draft.working || !!draft.validation}
                   onPress={() => void draft.publish()}
                 />
@@ -899,22 +896,18 @@ export function ConversationShareManager({
   }
   return (
     <>
-      <View style={mobileStyles.header}>
-        <Action icon="chevron-back" label={localize("返回", "Back")} onPress={onBack} />
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          style={[mobileStyles.chatTitle, styles.grow]}
-        >
-          {localize("分享管理", "Manage shares")}
-        </Text>
-        <Action
-          icon="refresh-outline"
-          label={localize("刷新分享", "Refresh shares")}
-          disabled={list.working}
-          onPress={() => void list.refresh()}
-        />
-      </View>
+      <MobilePageHeader
+        title={localize("分享管理", "Manage shares")}
+        leading={{ icon: "chevron-back", label: localize("返回", "Back"), onPress: onBack }}
+        actions={
+          <MobileHeaderButton
+            icon="refresh-outline"
+            label={localize("刷新分享", "Refresh shares")}
+            disabled={list.working}
+            onPress={() => void list.refresh()}
+          />
+        }
+      />
       <ScrollView
         style={styles.grow}
         contentContainerStyle={empty ? styles.recordsEmpty : styles.records}
@@ -956,9 +949,11 @@ export function ConversationShareManager({
             </View>
             <View style={styles.recordActions}>
               <Action
+                plain
+                iconOnly
                 icon="trash-outline"
-                label={localize("删除分享", "Delete share")}
-                kind="danger"
+                title={localize("删除分享", "Delete share")}
+                destructive
                 disabled={list.working}
                 onPress={() => remove(row.id)}
               />
@@ -970,8 +965,10 @@ export function ConversationShareManager({
                 onChange={(time) => void list.update(row.id, time)}
               />
               <Action
+                plain
+                iconOnly
                 icon={copied === row.id ? "checkmark" : "copy-outline"}
-                label={
+                title={
                   copied === row.id
                     ? localize("已复制", "Copied")
                     : localize("复制链接", "Copy link")
@@ -990,22 +987,21 @@ export function ConversationShareManager({
 const useStyles = createThemedStyles(({ colors }) => ({
   grow: { flex: 1, minWidth: 0 },
   sheet: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.surface, zIndex: 16 },
-  toolbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 8,
-    minHeight: 48,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
   heading: { color: colors.text, fontWeight: "600", fontSize: 17 },
   text: { color: colors.text, fontSize: 15 },
   muted: { color: colors.secondary, fontSize: 12 },
   range: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
   line: { flex: 1, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  actionText: { ...compactControl.label, color: colors.text, fontWeight: "500" },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 },
-  previewToolbar: { paddingHorizontal: 0, gap: 4 },
+  formatButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
+    paddingHorizontal: 8,
+    gap: 6,
+    borderRadius: 8,
+  },
   thread: {
     alignSelf: "center",
     width: "100%",
@@ -1075,7 +1071,7 @@ const useStyles = createThemedStyles(({ colors }) => ({
   },
   titleRow: { justifyContent: "center" },
   title: { paddingEnd: 32 },
-  editHint: { position: "absolute", end: 9 },
+  editHint: { position: "absolute", end: 4 },
   metadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12 },
   metaText: { color: colors.secondary, fontSize: 13, lineHeight: 18, flexShrink: 1 },
   footer: { padding: 8, gap: 4, borderTopWidth: 1, borderTopColor: colors.border },

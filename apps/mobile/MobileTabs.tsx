@@ -15,6 +15,7 @@ export function MobileTabs<T extends string>({
   variant = "line",
   panelId,
   trackTestID,
+  scrollable = false,
 }: {
   id: string;
   label: string;
@@ -24,6 +25,7 @@ export function MobileTabs<T extends string>({
   variant?: "line" | "segmented";
   panelId?: string;
   trackTestID?: string;
+  scrollable?: boolean;
 }) {
   const s = useStyles();
   const segmented = variant === "segmented";
@@ -73,7 +75,12 @@ export function MobileTabs<T extends string>({
               tabIndex: selected ? (0 as const) : (-1 as const),
               onKeyDown: (event: KeyboardEvent) => onKeyDown(event, index),
             })}
-            style={[s.tab, segmented ? s.segment : s.line, !segmented && selected && s.activeLine]}
+            style={[
+              s.tab,
+              segmented ? s.segment : s.line,
+              scrollable && s.scrollable,
+              !segmented && selected && s.activeLine,
+            ]}
             onPress={() => onChange(tab.value)}
           >
             <View style={[s.face, !segmented && s.lineFace, segmented && selected && s.activeFace]}>
@@ -120,6 +127,7 @@ const useStyles = createThemedStyles(({ colors }) => ({
     borderBottomWidth: 2,
     borderBottomColor: "transparent",
   },
+  scrollable: { flexGrow: 0, flexBasis: "auto", flexShrink: 0, paddingHorizontal: 10 },
   activeLine: { borderBottomColor: colors.accent },
   segment: { flexShrink: 1 },
   face: compactControl.face,

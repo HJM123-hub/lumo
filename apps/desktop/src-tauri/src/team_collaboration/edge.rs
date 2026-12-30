@@ -209,9 +209,16 @@ pub(super) fn apply_owned(
         Some(doc)
     };
     let before = doc.clone();
+    let chat_after = if input["action"] == "chat-send" {
+        Some(super::chat::latest(&tx, team)?)
+    } else {
+        None
+    };
     let result = command(&tx, &mut doc, actor, input)?;
+    let chat_changed =
+        chat_after.is_some_and(|before| result["seq"].as_i64().is_some_and(|seq| seq > before));
     tx.commit().map_err(db_error)?;
-    Ok(Some((result, doc != before)))
+    Ok(Some((result, doc != before || chat_changed)))
 }
 
 fn command(
@@ -263,7 +270,9 @@ fn command(
     } else {
         let doc = doc.as_mut().ok_or("团队不存在")?;
         let team = domain::field(&doc["team"], "id")?.to_owned();
-        if action == "invite" {
+        if action == "chat-send" {
+            super::chat::send(db, doc, actor, input, at)?
+        } else if action == "invite" {
             domain::admin(doc, actor)?;
             let pending:i64 = db.query_row("SELECT count(*) FROM team_edge_channels WHERE team_id=?1 AND member_id IS NULL AND expires>?2",params![team,at as i64],|r|r.get(0)).map_err(db_error)?;
             if pending >= 20 {
@@ -336,9 +345,13 @@ pub(super) fn apply_replica(
     if existing.is_some_and(|route| route != peer.route) || owned(&db, id)?.is_some() {
         return Err("此节点已经加入团队".into());
     }
-    db.execute("INSERT INTO team_edge_joined VALUES (?1,?2,?3,?4) ON CONFLICT(team_id) DO UPDATE SET document=excluded.document",
+    let tx = crate::task_inbox::write_transaction(&db)?;
+    if !domain::has_access(&doc["team"], actor) {
+        super::chat::clear_replica(&tx, id)?;
+    }
+    tx.execute("INSERT INTO team_edge_joined VALUES (?1,?2,?3,?4) ON CONFLICT(team_id) DO UPDATE SET document=excluded.document",
         params![id,peer.route,peer.key,doc.to_string()]).map_err(db_error)?;
-    Ok(())
+    tx.commit().map_err(db_error)
 }
 
 pub(super) fn replica_check(
@@ -376,11 +389,12 @@ pub(super) fn replica_check(
 }
 
 pub(super) fn remove_replica(store: &HostStore, peer: &Peer) -> Result<(), String> {
-    store
-        .connection()?
-        .execute("DELETE FROM team_edge_joined WHERE route=?1", [&peer.route])
+    let db = store.connection()?;
+    let tx = crate::task_inbox::write_transaction(&db)?;
+    tx.execute("DELETE FROM team_edge_joined WHERE route=?1", [&peer.route])
         .map_err(db_error)?;
-    Ok(())
+    super::chat::clear_replica(&tx, &peer.team)?;
+    tx.commit().map_err(db_error)
 }
 
 /// Returns a response only for an authenticated packet. The key used to
@@ -423,6 +437,11 @@ pub(super) fn receive(
     let request_id = domain::field(&request, "id")?;
     let mut doc = owned(&tx, &team)?;
     let before = doc.clone();
+    let chat_after = if request["command"]["action"] == "chat-send" {
+        Some(super::chat::latest(&tx, &team)?)
+    } else {
+        None
+    };
     let mut snapshot = false;
     let outcome = if !active {
         json!({"revoked":true})
@@ -446,6 +465,18 @@ pub(super) fn receive(
             .is_none()
         {
             json!({"revoked":true})
+        } else if request["chatFile"].is_object() {
+            let doc = doc.as_ref().ok_or("团队不存在")?;
+            if domain::has_access(&doc["team"], actor) {
+                reply(super::chat_files::wire(
+                    &tx,
+                    &team,
+                    actor,
+                    &request["chatFile"],
+                ))
+            } else {
+                json!({"error":"团队访问权限已停用"})
+            }
         } else if request["command"]["action"] == "create-team"
             || request["command"]["action"] == "join"
         {
@@ -495,7 +526,12 @@ pub(super) fn receive(
     };
     let mut response = outcome;
     response["id"] = json!(request_id);
-    let changed_team = (snapshot && doc != before).then_some(team);
+    let chat_changed = chat_after.is_some_and(|before| {
+        response["result"]["seq"]
+            .as_i64()
+            .is_some_and(|seq| seq > before)
+    });
+    let changed_team = (snapshot && (doc != before || chat_changed)).then(|| team.clone());
     if snapshot {
         let actor = if joining {
             domain::field(&request, "member")?
@@ -506,6 +542,11 @@ pub(super) fn receive(
         if domain::role(&doc, actor).is_none() {
             response["revoked"] = json!(true);
         } else {
+            if let Some(after) = request["chatAfter"].as_i64().filter(|after| *after >= 0) {
+                if domain::has_access(&doc["team"], actor) {
+                    response["chat"] = super::chat::sync_page(&tx, &team, actor, after)?;
+                }
+            }
             let document = domain::scoped_document(&doc, actor);
             let version = client::digest(&document.to_string());
             if !joining && request["command"].is_null() && request["knownVersion"] == version {
@@ -514,6 +555,20 @@ pub(super) fn receive(
                 response["document"] = document;
             }
         }
+    }
+    // Older team documents can approach the relay frame limit. The next
+    // unchanged pull still carries the chat page without the document.
+    if response["document"].is_object()
+        && response["chat"].is_object()
+        && response.to_string().len() > crate::relay_io::MAX_MESSAGE_BYTES * 2 / 3
+    {
+        response["chatPending"] = json!(response["chat"]["messages"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty()));
+        response
+            .as_object_mut()
+            .expect("edge response is an object")
+            .remove("chat");
     }
     let encrypted = client::seal(key, route, "response", response)?;
     tx.commit().map_err(db_error)?;
@@ -561,6 +616,7 @@ fn join(
         return Ok(json!({"teamId":team}));
     }
     let doc = doc.as_mut().ok_or("团队不存在")?;
+    super::chat::begin_membership(db, team, actor)?;
     domain::add_member(
         doc,
         actor,

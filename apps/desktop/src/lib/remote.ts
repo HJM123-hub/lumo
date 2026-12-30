@@ -1,3 +1,6 @@
+import { teamWorkspaceCapability } from "@lumo/protocol/team-chat";
+import { useTeamCollaboration } from "./team-collaboration";
+import { collaborationInboxVisibility } from "./team-task-inbox";
 import { remoteComposer, remoteMentionIds } from "./remote-composer";
 import { workspaceResourceFilter } from "./resource-scope";
 import { computerSessionIndex, computerExecutionToken } from "./computer-session-index";
@@ -68,7 +71,6 @@ import {
   memberTeamDeliveryCapability,
   memberTeamTasksCapability,
 } from "@lumo/protocol/team-collaboration";
-import { useTeamCollaboration } from "./team-collaboration";
 import { syncPluginState } from "./plugin-state-sync";
 import { searchConversations } from "./conversation-search";
 import { coalesceBroadcast } from "./remote-broadcast";
@@ -214,6 +216,7 @@ export function createRemote(
     | {
         sessions: unknown;
         schedules: unknown;
+        teamVisibilityVersion: string;
         roles: unknown;
         workspaces: unknown;
         resources: unknown;
@@ -577,13 +580,16 @@ export function createRemote(
       hub = useHub.getState();
     }
     const inboxPage = useTaskInbox.getState().page;
-    const { version: teamVersion, snapshot: teamCollaboration } = useTeamCollaboration.getState();
+    const { version: teamVersion, snapshot: team } = useTeamCollaboration.getState();
+    const teamCollaborationEnabled = team.enabled;
+    const teamVisibility = collaborationInboxVisibility(team);
     if (
       !history &&
       snapshotCache &&
       snapshotCache.teamVersion === teamVersion &&
       snapshotCache.sessions === hub.sessions &&
       snapshotCache.schedules === hub.schedules &&
+      snapshotCache.teamVisibilityVersion === teamVisibility.version &&
       snapshotCache.roles === hub.roles &&
       snapshotCache.workspaces === hub.workspaces &&
       snapshotCache.resources === hub.resources &&
@@ -599,12 +605,18 @@ export function createRemote(
       snapshotCache.device === deviceInfo
     )
       return snapshotCache.value;
+    const taskInboxCounts = { ...inboxPage.counts };
+    for (const item of inboxPage.items) {
+      if (!teamVisibility.canView(item))
+        taskInboxCounts[item.state] = Math.max(0, taskInboxCounts[item.state] - 1);
+    }
     const index = computerSessionIndex(hub.sessions, 0, 1);
     const reviewSessions = new Set(
       inboxPage.items
         .filter(
           (item) =>
             item.sessionId &&
+            teamVisibility.canView(item) &&
             item.state === "started" &&
             !item.management?.archivedAt &&
             item.executionLinked !== false &&
@@ -886,10 +898,10 @@ export function createRemote(
         selectedSessionId: selectedSession,
         sessionIndexVersion: index.version,
         sessionIndexTotal: index.total,
-        taskInboxCounts: inboxPage.counts,
-        teamCollaborationEnabled: teamCollaboration.enabled,
+        taskInboxCounts,
         teamCollaborationVersion: teamVersion,
         taskCenterVersion: JSON.stringify([
+          teamVisibility.version,
           inboxPage.items.map((i) => [
             i.id,
             i.revision,
@@ -897,6 +909,7 @@ export function createRemote(
             i.stage,
             i.executionStatus,
             i.executionWaiting,
+            i.executionSessionMissing,
             i.controlPending,
             i.notesUpdatedAt,
             i.management?.nextRole?.id,
@@ -985,6 +998,7 @@ export function createRemote(
           memberTeamDeliveryCapability,
           "host_team",
           "desktop_workspace_v1",
+          teamWorkspaceCapability,
           "task_default_permission_v1",
           "task_defaults_v1",
           "task_default_roles_v1",
@@ -996,6 +1010,8 @@ export function createRemote(
             ? [pairingDelegationCapability, assistedScreenPermissionCapability]
             : []),
         ],
+        teamCollaborationEnabled,
+        teamCollaborationHasTeams: teamVisibility.hasTeams,
         updated: Date.now(),
       },
       history?.sessionId || selectedSession,
@@ -1006,6 +1022,7 @@ export function createRemote(
       snapshotCache = {
         sessions: hub.sessions,
         schedules: hub.schedules,
+        teamVisibilityVersion: teamVisibility.version,
         roles: hub.roles,
         workspaces: hub.workspaces,
         resources: hub.resources,

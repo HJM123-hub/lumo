@@ -11,11 +11,17 @@ import {
   View,
   ScrollView,
 } from "react-native";
-import { Pressable, ThemedTextInput, webFieldOutlineReset } from "./MobileControls";
-import Ionicons from "./MobileIcon";
+import { Action } from "./MobileControls";
+import { SearchInput } from "./MobileFormControls";
 import { useMobileTheme } from "./mobile-theme";
 import { useMobileStyles } from "./mobile-styles";
-import { SessionFilters, SessionList, filterSessions, type SessionFilter } from "./SessionList";
+import {
+  SessionFilters,
+  SessionList,
+  filterSessions,
+  type SessionFilter,
+  type TeamConversations,
+} from "./SessionList";
 import type { MobileSession } from "./connection";
 import type { TaskIndicators } from "./TaskIndicator";
 
@@ -42,6 +48,7 @@ export function MobileSearch({
   selected,
   connected,
   onOpen,
+  teamChats,
   onManage,
   onBack,
   onExited,
@@ -67,11 +74,12 @@ export function MobileSearch({
   selected: string;
   connected: boolean;
   onOpen: (session: MobileSession) => void;
+  teamChats?: TeamConversations;
   onManage: (session: MobileSession) => void;
   onBack: () => void;
   onExited: () => void;
 }) {
-  const { colors, nav } = useMobileTheme();
+  const { colors } = useMobileTheme();
   const styles = useMobileStyles();
   const progress = useRef(new Animated.Value(0)).current;
   const panel = useRef<View>(null);
@@ -165,46 +173,21 @@ export function MobileSearch({
         }}
       >
         <View style={styles.searchHeader}>
-          <View style={styles.searchField}>
-            <View
-              pointerEvents="none"
-              style={[styles.searchFace, focused && styles.searchFocused]}
-            />
-            <Ionicons name="search-outline" size={18} color={colors.muted} />
-            <ThemedTextInput
-              variant="inline"
-              ref={input}
-              accessibilityLabel={localize("搜索会话", "Search conversations")}
-              placeholder={localize("搜索会话或项目名称", "Search chats or projects")}
-              placeholderTextColor={colors.muted}
-              value={query}
-              onChangeText={onQuery}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              returnKeyType="search"
-              style={[styles.searchInput, Platform.OS === "web" && webFieldOutlineReset]}
-            />
-            {!!query && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={localize("清空搜索", "Clear search")}
-                style={styles.iconButton}
-                onPress={() => onQuery("")}
-              >
-                <Ionicons name="close-circle" size={18} color={colors.muted} />
-              </Pressable>
-            )}
-          </View>
-          <Pressable
-            accessibilityRole="button"
+          <SearchInput
+            ref={input}
+            accessibilityLabel={localize("搜索会话", "Search conversations")}
+            placeholder={localize("搜索会话或项目名称", "Search chats or projects")}
+            value={query}
+            onChangeText={onQuery}
+            containerStyle={styles.searchField}
+            onClear={query ? () => onQuery("") : undefined}
+          />
+          <Action
+            plain
+            title={localize("取消", "Cancel")}
             accessibilityLabel={localize("取消搜索", "Cancel search")}
-            style={styles.searchCancel}
             onPress={cancel}
-          >
-            <Text style={{ color: nav.accent, fontSize: 16, fontWeight: "500" }}>
-              {localize("取消", "Cancel")}
-            </Text>
-          </Pressable>
+          />
         </View>
         <View style={{ paddingVertical: 6 }}>
           <SessionFilters value={filter} onChange={onFilter} />
@@ -217,6 +200,8 @@ export function MobileSearch({
             selected={selected}
             connected={connected}
             onOpen={onOpen}
+            teamChats={filter === "all" ? teamChats : undefined}
+            search={query}
             onManage={onManage}
             empty={
               query

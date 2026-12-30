@@ -1,16 +1,21 @@
 //! Edge-owned collaboration and its projection into the ordinary Host queue.
+pub(crate) mod chat;
+pub(crate) mod chat_files;
+pub(crate) mod chat_reply;
 mod client;
 mod delivery;
 mod domain;
 mod edge;
 mod notifications;
 pub(crate) mod private_context;
+pub(crate) mod remote;
 use crate::team_task_projection as projection;
 pub(crate) mod tools;
 use projection::{enabled_on, DISABLED};
 
 pub(crate) fn schema(store: &HostStore) -> Result<(), String> {
     edge::schema(store)?;
+    chat::schema(store)?;
     private_context::schema(store)?;
     delivery::schema(store)
 }
@@ -21,12 +26,16 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     sync::Mutex,
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager};
 use tokio::sync::{broadcast, Notify};
 
 pub(crate) struct Runtime {
     gate: tokio::sync::Mutex<()>,
+    chat_wake: Notify,
+    remote_responses: remote::Responses,
+    chat_reply: tokio::sync::Mutex<()>,
     error: Mutex<Option<String>>,
     listeners: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
     authority_changes: broadcast::Sender<String>,
@@ -38,6 +47,9 @@ impl Default for Runtime {
     fn default() -> Self {
         Self {
             gate: Default::default(),
+            chat_wake: Default::default(),
+            remote_responses: Default::default(),
+            chat_reply: Default::default(),
             error: Default::default(),
             listeners: Default::default(),
             authority_changes: broadcast::channel(64).0,
@@ -52,6 +64,7 @@ fn owner_changed(app: &AppHandle, team: String, refresh_local: bool) {
     let _ = runtime.authority_changes.send(team);
     if refresh_local {
         runtime.wake.notify_one();
+        notify(app);
     }
 }
 
@@ -312,16 +325,18 @@ async fn refresh_locked(app: &AppHandle, source: Sync<'_>) -> Result<Value, Stri
     let attempted_sync = !matches!(source, Sync::Local);
     let actor = client::actor(&token)?;
     ensure_listeners(app, &store, &token)?;
+    let mut chat_changed = false;
     let pulls = match source {
         Sync::Local => Vec::new(),
         Sync::Manual => {
             use futures_util::{stream, StreamExt};
+            chat_changed = chat::flush(app, &store, &token, &actor).await?;
             stream::iter(edge::peers(&store)?)
                 .map(|peer| {
                     let store = &store;
                     let actor = &actor;
                     async move {
-                        let receipt = client::pull(store, actor, &peer, None).await;
+                        let receipt = client::pull_team(store, actor, &peer, None).await;
                         (peer.team, receipt)
                     }
                 })
@@ -363,6 +378,7 @@ async fn refresh_locked(app: &AppHandle, source: Sync<'_>) -> Result<Value, Stri
             .map_err(|_| "团队同步状态不可用")?;
         let before = unavailable.clone();
         for (team, result) in pulls {
+            chat_changed |= result.as_ref().is_ok_and(|receipt| receipt.chat_changed);
             if result.as_ref().is_err_and(|error| !error.rejected) {
                 unavailable.insert(team);
             } else {
@@ -383,10 +399,13 @@ async fn refresh_locked(app: &AppHandle, source: Sync<'_>) -> Result<Value, Stri
     } else {
         false
     };
-    if previous != snapshot || error_changed || peer_status_changed {
+    if previous != snapshot || error_changed || peer_status_changed || chat_changed {
         notify(app);
     }
     ensure_listeners(app, &store, &token)?;
+    if chat_changed || !attempted_sync {
+        schedule_chat_replies(app);
+    }
     state(app)
 }
 pub(crate) async fn refresh(app: &AppHandle) -> Result<Value, String> {
@@ -486,6 +505,13 @@ fn ensure_listeners(app: &AppHandle, store: &HostStore, token: &str) -> Result<(
     Ok(())
 }
 
+fn schedule_chat_replies(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = chat_reply::run(&app).await;
+    });
+}
+
 pub(crate) fn start(app: AppHandle) {
     let local_changes = app.clone();
     app.listen("task-inbox-changed", move |_| {
@@ -496,9 +522,24 @@ pub(crate) fn start(app: AppHandle) {
         // or a team invalidation. Local task events project local progress.
         let _ = refresh(&app).await;
         let runtime = app.state::<Runtime>();
+        let mut retry = tokio::time::interval(Duration::from_secs(12));
+        retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        retry.tick().await;
         loop {
-            runtime.wake.notified().await;
-            let _ = sync(&app, Sync::Local).await;
+            tokio::select! {
+                _ = runtime.wake.notified() => { let _ = sync(&app, Sync::Local).await; }
+                _ = runtime.chat_wake.notified() => { let _ = refresh(&app).await; }
+                _ = retry.tick() => {
+                    if chat::has_pending(&app).unwrap_or(false) {
+                        let _ = refresh(&app).await;
+                    }
+                    // Each reply pass processes one candidate per team. Drain
+                    // the local backlog even when no new notification arrives.
+                    if enabled(&app).unwrap_or(false) {
+                        schedule_chat_replies(&app);
+                    }
+                }
+            }
         }
     });
 }
@@ -513,8 +554,11 @@ pub(crate) async fn command(
     let (store, root) = host(app);
     require_enabled(&store)?;
     let action = text(&command, "action")?.to_owned();
-    if matches!(action.as_str(), "share-context" | "revoke-context") {
-        return Err("任务上下文授权必须由来源节点的专用入口处理".into());
+    if matches!(
+        action.as_str(),
+        "share-context" | "revoke-context" | "chat-send"
+    ) {
+        return Err("此操作必须使用专用入口".into());
     }
     let command_id = text(&command, "commandId")?.to_owned();
     crate::host_store::valid_id(&command_id)?;

@@ -1,3 +1,11 @@
+import {
+  computerTeamSnapshot,
+  refreshComputerTeam,
+  TeamComputer,
+  teamCall,
+  teamComputer,
+  useComputerTeam,
+} from "../lib/computer-teams";
 import { TeamTaskDetail, TeamTaskForm } from "./TeamCollaboration";
 import { TeamTaskDeliveryDialog } from "./TeamDelivery";
 import { TeamTaskStatus } from "./TeamTaskFlow";
@@ -8,11 +16,11 @@ import {
   isSharedTaskKey,
   refreshCollaboration,
   sendTeamCommand,
+  type TeamCommand,
   sharedTaskKey,
   teamTaskGroup,
   teamTaskGroups,
   teamsWithAccess,
-  useTeamCollaboration,
 } from "../lib/team-collaboration";
 import {
   teamTaskBoardStage,
@@ -72,6 +80,7 @@ import {
   type TaskAutomationSettings,
   type TaskDefaultsSettings,
   type TaskInboxItem,
+  inboxCollaborationTaskId,
 } from "@lumo/protocol/task-inbox";
 import { useHub } from "../lib/store";
 import { errorText, uid } from "../lib/bridge";
@@ -218,39 +227,47 @@ type TaskPanel = {
 
 export function TaskInboxPage() {
   const scope = useComputerWorkspace((state) => state.scopes.tasks);
-  const enabled = useTeamCollaboration((state) => state.snapshot.enabled);
   const [requestedTeamId, setTeamId] = useState(() => useHub.getState().inboxTeamId);
-  const teamId = enabled ? requestedTeamId : undefined;
+  const teamId = requestedTeamId;
+  const deviceId = teamComputer(scope);
   useEffect(() => {
     const hub = useHub.getState();
     if (hub.inboxTeamId) hub.update({ inboxTeamId: undefined });
   }, []);
   return (
-    <TaskInboxWorkspace
-      key={teamId || scope}
-      teamId={teamId}
-      onExitTeam={() => setTeamId(undefined)}
-    />
+    <TeamComputer.Provider value={deviceId}>
+      <TaskInboxWorkspace
+        key={JSON.stringify([scope, teamId])}
+        deviceId={deviceId}
+        teamId={teamId}
+        onExitTeam={() => setTeamId(undefined)}
+      />
+    </TeamComputer.Provider>
   );
 }
 
 export function TaskInboxPanel(props: TaskPanel) {
-  return <TaskInboxWorkspace panel={props} />;
+  const deviceId = computerReference(props.taskId)?.deviceId;
+  return (
+    <TeamComputer.Provider value={deviceId}>
+      <TaskInboxWorkspace key={deviceId ?? "local"} deviceId={deviceId} panel={props} />
+    </TeamComputer.Provider>
+  );
 }
 
 function TaskInboxWorkspace({
   panel,
   teamId,
   onExitTeam,
+  deviceId,
 }: {
   panel?: TaskPanel;
   teamId?: string;
+  deviceId?: string;
   onExitTeam?: () => void;
 }) {
   const localHub = useHub();
-  const computerPage = useComputerTaskPage(
-    panel ? computerReference(panel.taskId)?.deviceId || "local" : teamId ? "local" : undefined,
-  );
+  const computerPage = useComputerTaskPage(deviceId ?? (panel || teamId ? "local" : undefined));
   const computerStatus = useComputerPageStatus("tasks", computerPage.pages);
   const authorizedComputers = useComputerWorkspace((state) => state.computers);
   const hub = computerTaskCatalog(localHub, "all");
@@ -265,7 +282,7 @@ function TaskInboxWorkspace({
   const [loaded, setLoaded] = useState(() => version.items.length > 0),
     [loadError, setLoadError] = useState("");
   const [item, setItem] = useState<TaskInboxItem>();
-  const team = useTeamCollaboration((state) => state.snapshot);
+  const { snapshot: team, loaded: teamLoaded, error: teamError } = useComputerTeam(deviceId);
   const [createKind, setCreateKind] = useState<"personal" | "team">("personal");
   const [creatingTeam, setCreatingTeam] = useState(false);
   const [sharingTask, setSharingTask] = useState<TaskInboxItem>();
@@ -279,26 +296,24 @@ function TaskInboxWorkspace({
   const teamTaskListTrigger = useRef<HTMLButtonElement>(null);
   const teamTaskHeaderTrigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    void initCollaboration().catch(() => {});
-  }, []);
-  const localScope = ["local", "all"].includes(computerPage.scope);
-  const accessibleTeams =
-    team.enabled && localScope
-      ? teamsWithAccess(team).filter((entry) => !teamId || entry.id === teamId)
-      : [];
+    if (!deviceId) void initCollaboration().catch(() => {});
+  }, [deviceId]);
+  const bindingKey = (id: string) => (deviceId ? computerObjectId(deviceId, id) : id);
+  const teams = new Map(teamsWithAccess(team).map((entry) => [entry.id, entry]));
+  const teamTasks = team.tasks.filter((task) => teams.has(task.teamId));
+  const accessibleTeams = [...teams.values()].filter((entry) => !teamId || entry.id === teamId);
   const canCreateTeam = accessibleTeams.length > 0;
   const browsingTeamTasks = !panel && canCreateTeam && teamTaskListOpen;
-  const { rows: boardItems, byRow: teamRows } = teamTaskInbox(items, team, localScope, teamId);
-  const teams = new Map(team.teams.map((entry) => [entry.id, entry]));
+  const { rows: boardItems, byRow: teamRows } = teamTaskInbox(items, team, true, teamId, deviceId);
   const scopedTeam = teamId ? teams.get(teamId) : undefined;
-  const taskBindings = new Map(team.bindings.map((binding) => [binding.localId, binding]));
+  const taskBindings = new Map(
+    team.bindings.map((binding) => [bindingKey(binding.localId), binding]),
+  );
   const currentBinding = item && taskBindings.get(item.id);
-  const currentTeamTask =
-    team.enabled && currentBinding
-      ? team.tasks.find((task) => task.id === currentBinding.taskId)
-      : undefined;
-  const sharedTask =
-    team.enabled && localScope ? team.tasks.find((task) => task.id === sharedId) : undefined;
+  const currentTeamTaskId = item && (currentBinding?.taskId ?? inboxCollaborationTaskId(item));
+  const currentTeamTask = teamTasks.find((task) => task.id === currentTeamTaskId);
+  const sharedTask = teamTasks.find((task) => task.id === sharedId);
+  const itemUnavailable = currentTeamTaskId !== undefined && !currentTeamTask;
   const teamTaskListVisible = browsingTeamTasks && !item && !sharedTask;
   const mayExecute =
     !currentBinding ||
@@ -306,11 +321,14 @@ function TaskInboxWorkspace({
       currentTeamTask?.assignee === team.memberId &&
       ["clarify", "ready", "running"].includes(currentTeamTask.stage));
   const readOnlyRow = (entry: TaskInboxItem) =>
-    isSharedTaskKey(entry.id) || taskBindings.has(entry.id) || isComputerSessionExecution(entry);
+    isSharedTaskKey(entry.id) ||
+    taskBindings.has(entry.id) ||
+    inboxCollaborationTaskId(entry) !== undefined ||
+    isComputerSessionExecution(entry);
   const canAssignTask = (entry: TaskInboxItem) =>
     canCreateTeam &&
     !readOnlyRow(entry) &&
-    !computerReference(entry.id) &&
+    computerReference(entry.id)?.deviceId === deviceId &&
     !entry.management?.archivedAt &&
     entry.state !== "dismissed" &&
     taskInboxStage(entry) !== "done";
@@ -346,7 +364,19 @@ function TaskInboxWorkspace({
   const [view, setView] = useState<View>("all"),
     [project, setProject] = useState("");
   const [query, setQuery] = useState(""),
-    [source, setSource] = useState("");
+    [sourceFilter, setSource] = useState("");
+  const source = sourceFilter === "team" && !canCreateTeam ? "" : sourceFilter;
+  useEffect(() => {
+    if (teamLoaded && teamId && !scopedTeam) onExitTeam?.();
+  }, [teamLoaded, teamId, scopedTeam, onExitTeam]);
+  useEffect(() => {
+    if (!canCreateTeam) {
+      setSource((current) => (current === "team" ? "" : current));
+      setSharingTask(undefined);
+      setCreateKind("personal");
+      setSharedId("");
+    }
+  }, [canCreateTeam]);
   const [teamGroup, setTeamGroup] = useState("");
   const [selecting, setSelecting] = useState(false),
     [checked, setChecked] = useState<string[]>([]);
@@ -440,6 +470,7 @@ function TaskInboxWorkspace({
             summary.stage !== opened.stage ||
             summary.executionStatus !== opened.executionStatus ||
             summary.executionWaiting !== opened.executionWaiting ||
+            summary.executionSessionMissing !== opened.executionSessionMissing ||
             summary.notesUpdatedAt !== opened.notesUpdatedAt ||
             summary.management?.nextRole?.id !== opened.management?.nextRole?.id ||
             summary.management?.nextRole?.version !== opened.management?.nextRole?.version ||
@@ -486,9 +517,10 @@ function TaskInboxWorkspace({
     if (panel || !hub.inboxTargetId) return;
     const id = hub.inboxTargetId;
     if (isSharedTaskKey(id)) {
-      const task = useTeamCollaboration
-        .getState()
-        .snapshot.tasks.find((entry) => entry.teamId === teamId && sharedTaskKey(entry.id) === id);
+      if (!teamLoaded) return;
+      const task = teamTasks.find(
+        (entry) => (!teamId || entry.teamId === teamId) && sharedTaskKey(entry.id) === id,
+      );
       hub.update({ inboxTargetId: undefined });
       if (task) void openShared(task.id, true);
       else
@@ -509,7 +541,7 @@ function TaskInboxWorkspace({
       .catch((error) => {
         if (active.current === token) message(errorText(error), "error");
       });
-  }, [hub.inboxTargetId, teamId]);
+  }, [hub.inboxTargetId, teamId, teamLoaded, deviceId]);
   useEffect(() => {
     if (!panel) return;
     const token = ++active.current;
@@ -597,9 +629,9 @@ function TaskInboxWorkspace({
   };
   const open = async (next: TaskInboxItem) => {
     if (pending.current) return;
-    const binding = useTeamCollaboration
-      .getState()
-      .snapshot.bindings.find((entry) => entry.localId === next.id);
+    const binding = computerTeamSnapshot(deviceId).bindings.find(
+      (entry) => bindingKey(entry.localId) === next.id,
+    );
     if (binding) {
       await openShared(binding.taskId);
       return;
@@ -625,8 +657,9 @@ function TaskInboxWorkspace({
   const openShared = async (id: string, focusFlow = false) => {
     if (pending.current) return;
     const token = ++active.current;
-    const snapshot = useTeamCollaboration.getState().snapshot;
-    const task = snapshot.tasks.find((entry) => entry.id === id);
+    const snapshot = computerTeamSnapshot(deviceId);
+    const task = snapshot.tasks.find((entry) => entry.id === id && teams.has(entry.teamId));
+    if (!task) return;
     const localId =
       task?.assignee === snapshot.memberId
         ? snapshot.bindings.find((binding) => binding.taskId === id && binding.mode === "execution")
@@ -634,7 +667,7 @@ function TaskInboxWorkspace({
         : undefined;
     if (localId) {
       try {
-        const local = await taskInbox.get(localId);
+        const local = await taskInbox.get(bindingKey(localId));
         if (active.current !== token) return;
         const collaboration =
           focusFlow ||
@@ -668,11 +701,11 @@ function TaskInboxWorkspace({
     try {
       const full = await taskInbox.get(entry.id);
       if (active.current !== token) return;
-      const snapshot = useTeamCollaboration.getState().snapshot;
+      const snapshot = computerTeamSnapshot(deviceId);
       if (
         snapshot.enabled &&
         teamsWithAccess(snapshot).length &&
-        !snapshot.bindings.some((binding) => binding.localId === full.id) &&
+        !snapshot.bindings.some((binding) => bindingKey(binding.localId) === full.id) &&
         canAssignTask(full)
       ) {
         setSharingTask(full);
@@ -890,13 +923,23 @@ function TaskInboxWorkspace({
       setChecked([]);
     });
   };
+  const sendScopedTeamCommand = async (input: TeamCommand) => {
+    if (!deviceId) {
+      await sendTeamCommand(input);
+      return;
+    }
+    await teamCall(deviceId, "team_collaboration_command", {
+      request: { ...input, commandId: uid() },
+    });
+    await refreshComputerTeam(deviceId).catch(() => {});
+  };
   const moveTeamTask = (
     taskId: string,
     execution: TaskInboxItem | undefined,
     stage: InboxBoardStage,
   ) => {
     if (pending.current) return;
-    const snapshot = useTeamCollaboration.getState().snapshot;
+    const snapshot = computerTeamSnapshot(deviceId);
     const task = snapshot.tasks.find(({ id }) => id === taskId);
     const action = task && teamTaskBoardMove({ task, execution }, snapshot, stage);
     if (!task || !action) return;
@@ -906,15 +949,15 @@ function TaskInboxWorkspace({
     }
     void perform("move", async () => {
       if (action === "accept") {
-        await sendTeamCommand({ action: "accept", taskId, revision: task.revision });
+        await sendScopedTeamCommand({ action: "accept", taskId, revision: task.revision });
         return;
       }
       const binding = snapshot.bindings.find(
         (entry) => entry.taskId === taskId && entry.mode === "execution",
       );
       if (!binding || stage === "review" || stage === "done") return;
-      const local = await taskInbox.get(binding.localId);
-      const latest = useTeamCollaboration.getState().snapshot;
+      const local = await taskInbox.get(bindingKey(binding.localId));
+      const latest = computerTeamSnapshot(deviceId);
       const shared = latest.tasks.find(({ id }) => id === taskId);
       if (
         !shared ||
@@ -936,7 +979,12 @@ function TaskInboxWorkspace({
         }
       }
       if (localStage === stage) {
-        await sendTeamCommand({ action: "progress", taskId, revision: shared.revision, stage });
+        await sendScopedTeamCommand({
+          action: "progress",
+          taskId,
+          revision: shared.revision,
+          stage,
+        });
       } else {
         replace(await taskInbox.move(local, stage));
       }
@@ -1146,7 +1194,9 @@ function TaskInboxWorkspace({
   const session = item?.sessionId
     ? hub.sessions.find((entry) => entry.id === item.sessionId)
     : undefined;
-  const executionAvailable = item?.executionLinked && (session || remoteSession);
+  const executionMissing = !!(item?.executionLinked && item.executionSessionMissing);
+  const executionAvailable =
+    item?.executionLinked && !executionMissing && (session || remoteSession);
   const executionIsMainSession = !!panel && !!item?.sessionId && panel.sessionId === item.sessionId;
   const editable =
     !!item &&
@@ -1188,7 +1238,9 @@ function TaskInboxWorkspace({
     item &&
     mayExecute &&
     !editable &&
-    itemStage === "ready" &&
+    (itemStage === "ready" ||
+      (executionMissing && (itemStage === "review" || itemStage === "done"))) &&
+    !item.recordedStage &&
     item.executionLinked &&
     !item.management?.archivedAt;
   const executionUnavailable = item
@@ -1496,22 +1548,29 @@ function TaskInboxWorkspace({
                 <MessageSquare size={17} aria-hidden="true" />
                 <div>
                   <strong>
-                    {item.sessionId
-                      ? session?.name ||
-                        translate("已关联执行会话", "Associated with Executing Session")
-                      : translate("执行会话", "Execution session")}
+                    {executionMissing
+                      ? translate("原执行会话已删除", "Original execution conversation was deleted")
+                      : item.sessionId
+                        ? session?.name ||
+                          translate("已关联执行会话", "Associated with Executing Session")
+                        : translate("执行会话", "Execution session")}
                   </strong>
                   {(item.sessionId || !currentTeamTask) && (
                     <p>
-                      {item.sessionId
+                      {executionMissing
                         ? translate(
-                            "在原会话中查看进展、补充要求并继续跟进。",
-                            "View progress, supplemental requirements, and continue follow-up in the original session.",
+                            "可以重新创建会话继续原任务，任务记录仍保留。",
+                            "Create a new conversation to resume this task. Its records are retained.",
                           )
-                        : translate(
-                            "已有会话在跟进此任务，可直接关联。",
-                            "There is an ongoing session for this task, directly link to it.",
-                          )}
+                        : item.sessionId
+                          ? translate(
+                              "在原会话中查看进展、补充要求并继续跟进。",
+                              "View progress, supplemental requirements, and continue follow-up in the original session.",
+                            )
+                          : translate(
+                              "已有会话在跟进此任务，可直接关联。",
+                              "There is an ongoing session for this task, directly link to it.",
+                            )}
                     </p>
                   )}
                 </div>
@@ -1529,7 +1588,9 @@ function TaskInboxWorkspace({
                     className="secondary"
                     onClick={() => (executionIsMainSession ? panel.onClose() : setTab("session"))}
                   >
-                    {translate("查看会话", "View session")}
+                    {executionMissing
+                      ? translate("查看恢复选项", "View recovery options")
+                      : translate("查看会话", "View session")}
                   </Button>
                 )}
               </section>
@@ -1676,25 +1737,32 @@ function TaskInboxWorkspace({
             size="compact"
             image={<Inbox />}
             title={
-              item.sessionId
-                ? translate("关联会话暂不可用", "Session association is not available")
-                : translate("任务尚无执行会话", "Task has not been executed")
+              executionMissing
+                ? translate("原执行会话已删除", "Original execution conversation was deleted")
+                : item.sessionId
+                  ? translate("关联会话暂不可用", "Session association is not available")
+                  : translate("任务尚无执行会话", "Task has not been executed")
             }
             description={
-              item.sessionId
+              executionMissing
                 ? translate(
-                    "任务记录仍然保留，可刷新后重试。",
-                    "Task records are retained and can be refreshed to retry.",
+                    "重新创建会话后可继续跟进原任务，历史任务记录会保留。",
+                    "Create a new conversation to resume the task. Its history is retained.",
                   )
-                : item.recordedStage
+                : item.sessionId
                   ? translate(
-                      "可以在任务详情查看登记依据。",
-                      "You can view the registration basis in the task details.",
+                      "任务记录仍然保留，可刷新后重试。",
+                      "Task records are retained and can be refreshed to retry.",
                     )
-                  : translate(
-                      "可关联已有会话直接跟进，也可确认任务说明后开始执行。",
-                      "Direct follow-up to existing sessions may also be obtained from confirmation of mission statement implementation.",
-                    )
+                  : item.recordedStage
+                    ? translate(
+                        "可以在任务详情查看登记依据。",
+                        "You can view the registration basis in the task details.",
+                      )
+                    : translate(
+                        "可关联已有会话直接跟进，也可确认任务说明后开始执行。",
+                        "Direct follow-up to existing sessions may also be obtained from confirmation of mission statement implementation.",
+                      )
             }
           >
             {canLinkSession && (
@@ -1706,9 +1774,27 @@ function TaskInboxWorkspace({
                 onLink={linkSession}
               />
             )}
-            <Button className="secondary" onClick={() => void load()}>
-              {translate("刷新任务", "Task refresh failed:")}
-            </Button>
+            {executionMissing && canContinue ? (
+              <>
+                <Button
+                  className="primary"
+                  disabled={!!busy || !!executionHint}
+                  loading={busy === "start"}
+                  onClick={start}
+                >
+                  {translate("重新创建会话并执行", "Create conversation and resume")}
+                </Button>
+                {executionHint && (
+                  <p className="inbox-muted" role="status">
+                    {executionHint}
+                  </p>
+                )}
+              </>
+            ) : (
+              <Button className="secondary" onClick={() => void load()}>
+                {translate("刷新任务", "Refresh task")}
+              </Button>
+            )}
           </Empty>
         )}
         {tab === "source" && (
@@ -1761,7 +1847,9 @@ function TaskInboxWorkspace({
                 ? itemStage === "clarify"
                   ? translate("确认并执行", "Confirm and Execute")
                   : translate("开始执行", "Start")
-                : translate("继续执行", "Continue execution")}
+                : executionMissing
+                  ? translate("重新创建会话并执行", "Create conversation and resume")
+                  : translate("继续执行", "Continue execution")}
             </Button>
           </div>
           {executionHint && (
@@ -1830,7 +1918,7 @@ function TaskInboxWorkspace({
     </section>
   );
 
-  const shareModal = team.enabled && sharingTask && (
+  const shareModal = canCreateTeam && sharingTask && (
     <TeamTaskForm
       snapshot={team}
       local={sharingTask}
@@ -1854,15 +1942,11 @@ function TaskInboxWorkspace({
                 {translate("重试", "Try again")}
               </Button>
             </ErrorState>
-          ) : currentBinding && !team.enabled ? (
+          ) : itemUnavailable ? (
             <Empty
               size="compact"
               image={<ListTodo />}
-              title={translate("团队协作已关闭", "Team collaboration is off")}
-              description={translate(
-                "可在设置中开启，继续处理原任务。",
-                "Turn it on in Settings to continue this task.",
-              )}
+              title={translate("该任务当前不可查看", "This task is unavailable")}
             />
           ) : sharedTask ? (
             sharedDetail
@@ -2218,7 +2302,7 @@ function TaskInboxWorkspace({
                             "agent",
                             "webhook",
                             "plugin",
-                            ...(team.enabled ? ["team" as const] : []),
+                            ...(canCreateTeam ? ["team" as const] : []),
                           ] as const
                         ).map((kind) => ({ value: kind, label: taskSourceLabel(kind, translate) })),
                       ]}
@@ -2373,7 +2457,11 @@ function TaskInboxWorkspace({
               onRefresh={async () => {
                 await Promise.all([
                   teamId ? undefined : load(),
-                  localScope && team.enabled ? refreshCollaboration(true) : undefined,
+                  team.enabled || deviceId
+                    ? deviceId
+                      ? refreshComputerTeam(deviceId, true)
+                      : refreshCollaboration(true)
+                    : undefined,
                 ]);
               }}
             />
@@ -2446,7 +2534,11 @@ function TaskInboxWorkspace({
           <div
             className={`inbox-workbench-content${item || sharedTask || teamTaskListVisible ? " has-detail" : ""}`}
           >
-            {teamId && !scopedTeam ? (
+            {teamId && !teamLoaded && !teamError ? (
+              <div className="inbox-board-loading" role="status">
+                {translate("正在读取团队任务…", "Reading team tasks…")}
+              </div>
+            ) : teamId && !scopedTeam ? (
               <Empty
                 size="compact"
                 image={<Users />}
@@ -2554,7 +2646,7 @@ function TaskInboxWorkspace({
                 onMove={move}
               />
             )}
-            {(!currentBinding || team.enabled) && detail}
+            {!itemUnavailable && detail}
             {sharedDetail}
             {browsingTeamTasks && (
               <TaskInboxTeamTasks
@@ -2586,8 +2678,10 @@ function TaskInboxWorkspace({
             hub.update({ inboxTargetId: id });
           }}
         />
-        {!remoteComputer && <TaskInboxArtifactPreview sessionId={item?.sessionId} />}
-        {!remoteComputer && (
+        {!remoteComputer && !itemUnavailable && (
+          <TaskInboxArtifactPreview sessionId={item?.sessionId} />
+        )}
+        {!remoteComputer && !itemUnavailable && (
           <TaskInboxDeliveryPreview
             sessionId={item?.sessionId}
             resourceSessionIds={item?.resources?.map((r) => r.sessionId)}

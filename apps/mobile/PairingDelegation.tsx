@@ -1,3 +1,4 @@
+import { compactControl } from "./mobile-control-size";
 import { connectionMessage, localize, mobileLanguage } from "./mobile-copy";
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, Share, Text, View } from "react-native";
@@ -11,7 +12,6 @@ import { canControlDesktop } from "@lumo/protocol/remote-types";
 import type { ConnectionState } from "./connection-types";
 import { connection } from "./connection";
 import { Action, ControlSwitch, Pressable } from "./MobileControls";
-import { compactControl } from "./mobile-control-size";
 import Ionicons from "./MobileIcon";
 import { useMobileTheme, createThemedStyles } from "./mobile-theme";
 import { useDeviceLayout } from "./device-layout";

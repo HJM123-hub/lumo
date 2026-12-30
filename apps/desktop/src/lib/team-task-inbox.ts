@@ -1,5 +1,7 @@
+import { computerObjectId } from "./computer-identity";
 import type { CollaborationState, CollaborationTask } from "@lumo/protocol/team-collaboration";
 import {
+  inboxCollaborationTaskId,
   taskInboxCanMove,
   taskInboxStage,
   type TaskInboxItem,
@@ -34,19 +36,31 @@ export function teamTaskInbox(
   snapshot: CollaborationState,
   includeTeams: boolean,
   teamId?: string,
+  deviceId?: string,
 ) {
-  const boundIds = new Set(snapshot.bindings.map((binding) => binding.localId));
-  const rows = teamId ? [] : items.filter((item) => !boundIds.has(item.id));
+  const bindings = snapshot.bindings.map((binding) => ({
+    ...binding,
+    localId: deviceId ? computerObjectId(deviceId, binding.localId) : binding.localId,
+  }));
+  const boundIds = new Set(bindings.map((binding) => binding.localId));
+  const rows = teamId
+    ? []
+    : items.filter(
+        (item) => !boundIds.has(item.id) && inboxCollaborationTaskId(item) === undefined,
+      );
   const byRow = new Map<string, TeamTaskRow>();
-  if (!snapshot.enabled || !includeTeams) return { rows, byRow };
+  if (!includeTeams) return { rows, byRow };
+  const accessible = new Set(teamsWithAccess(snapshot).map(({ id }) => id));
+  if (!accessible.size) return { rows, byRow };
 
   const itemsById = new Map(items.map((item) => [item.id, item]));
   const executionIds = new Map(
-    snapshot.bindings
+    bindings
       .filter((binding) => binding.mode === "execution")
       .map((binding) => [binding.taskId, binding.localId]),
   );
   for (const task of snapshot.tasks) {
+    if (!accessible.has(task.teamId)) continue;
     if (
       teamId
         ? task.teamId !== teamId
@@ -67,6 +81,28 @@ export function teamTaskInbox(
     byRow.set(row.id, { task, execution });
   }
   return { rows, byRow };
+}
+
+export function collaborationInboxVisibility(snapshot: CollaborationState) {
+  const teams = new Set(teamsWithAccess(snapshot).map(({ id }) => id));
+  const taskIds = new Set(
+    snapshot.tasks.filter((task) => teams.has(task.teamId)).map(({ id }) => id),
+  );
+  const bindings = new Map(snapshot.bindings.map(({ localId, taskId }) => [localId, taskId]));
+  const version = JSON.stringify([
+    snapshot.enabled,
+    [...teams].sort(),
+    [...taskIds].sort(),
+    [...bindings].sort(([a], [b]) => a.localeCompare(b)),
+  ]);
+  return {
+    version,
+    hasTeams: teams.size > 0,
+    canView(item: TaskInboxItem) {
+      const taskId = bindings.get(item.id) ?? inboxCollaborationTaskId(item);
+      return taskId === undefined || taskIds.has(taskId);
+    },
+  };
 }
 
 export function teamDeliveryBlockers(task: CollaborationTask, tasks: CollaborationTask[]) {

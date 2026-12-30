@@ -183,7 +183,9 @@ export function Action({
   disabled = false,
   muted = false,
   pending = false,
-  variant = secondary || destructive ? "default" : "primary",
+  plain = false,
+  accent = false,
+  variant = plain ? "quiet" : accent ? "accent" : secondary || destructive ? "default" : "primary",
   style,
 }: {
   title: string;
@@ -195,6 +197,8 @@ export function Action({
   destructive?: boolean;
   disabled?: boolean;
   muted?: boolean;
+  plain?: boolean;
+  accent?: boolean;
   pending?: boolean;
   variant?: "default" | "primary" | "quiet" | "accent";
   style?: React.ComponentProps<typeof NativePressable>["style"];
@@ -235,39 +239,82 @@ export function Action({
   );
 }
 
+export function ChoiceChip({
+  label,
+  accessibilityLabel = label,
+  selected = false,
+  role = "radio",
+  disabled,
+  onPress,
+  style,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  selected?: boolean;
+  role?: "radio" | "checkbox";
+  disabled?: boolean;
+  onPress: () => void;
+  style?: React.ComponentProps<typeof NativePressable>["style"];
+}) {
+  const styles = useMobileStyles();
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={role}
+      accessibilityState={{ checked: selected }}
+      aria-checked={selected}
+      disabled={disabled}
+      hitSlop={{ top: compactControl.inset, bottom: compactControl.inset }}
+      onPress={onPress}
+      style={(state) => [
+        styles.choice,
+        selected && styles.choiceActive,
+        typeof style === "function" ? style(state) : style,
+      ]}
+    >
+      <Text style={styles.choiceText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function SwitchFace({ value }: { value: boolean }) {
+  const styles = useMobileStyles();
+  return (
+    <View pointerEvents="none" style={[styles.switchTrack, value && styles.switchEnabled]}>
+      <View style={[styles.switchThumb, value && styles.switchThumbEnabled]} />
+    </View>
+  );
+}
+
 export function ControlSwitch({
   accessibilityLabel,
   value,
+  disabled,
   onValueChange,
-  disabled = false,
 }: {
   accessibilityLabel: string;
   value: boolean;
-  onValueChange: (value: boolean) => void;
   disabled?: boolean;
+  onValueChange: (next: boolean) => void;
 }) {
-  const s = useControlStyles();
   return (
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
+      aria-checked={value}
       disabled={disabled}
-      {...(Platform.OS === "web"
-        ? {
-            onKeyDown: (event: React.KeyboardEvent) => {
-              if (event.key !== " " || disabled) return;
-              event.preventDefault();
-              if (!event.repeat) onValueChange(!value);
-            },
-          }
-        : {})}
+      hitSlop={{ top: compactControl.inset, bottom: compactControl.inset }}
       onPress={() => onValueChange(!value)}
-      style={s.actionTarget}
+      {...(Platform.OS === "web" && {
+        onKeyDown: (event: React.KeyboardEvent) => {
+          if (event.key !== " " || disabled) return;
+          event.preventDefault();
+          if (!event.repeat) onValueChange(!value);
+        },
+      })}
     >
-      <View style={[s.switchTrack, value && s.switchOn]} pointerEvents="none">
-        <View style={[s.switchThumb, value && s.switchThumbOn]} />
-      </View>
+      <SwitchFace value={value} />
     </Pressable>
   );
 }

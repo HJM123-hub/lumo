@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
 import type { ConnectionState, RemoteAvailability } from "./connection-types";
 import { connection } from "./connection";
-import { Action, ControlSwitch, Glass, Pressable } from "./MobileControls";
+import { Action, ChoiceChip, ControlSwitch, Glass, Pressable } from "./MobileControls";
 import { useDeviceLayout } from "./device-layout";
 import Ionicons from "./MobileIcon";
 
@@ -217,7 +217,7 @@ export function RemoteAvailabilityCard({ state }: { state: ConnectionState }) {
                     </View>
                     <View style={d.options}>
                       {bridges.map((device) => (
-                        <Choice
+                        <ChoiceChip
                           key={device.id}
                           label={device.name}
                           selected={selectedBridge?.id === device.id}
@@ -260,30 +260,5 @@ export function RemoteAvailabilityCard({ state }: { state: ConnectionState }) {
         )}
       </Glass>
     </>
-  );
-}
-
-function Choice({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const d = useDeviceLayout();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      aria-checked={selected}
-      onPress={onPress}
-      style={d.chipTarget}
-    >
-      <View style={[d.chip, selected && d.selected]}>
-        <Text style={d.chipLabel}>{label}</Text>
-      </View>
-    </Pressable>
   );
 }

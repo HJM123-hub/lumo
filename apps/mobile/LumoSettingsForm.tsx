@@ -5,7 +5,8 @@ import type { LumoSettings, LumoSettingsView } from "@lumo/protocol/lumo";
 import { usesCursorModelVariants } from "@lumo/protocol/reasoning-effort";
 import type { ConnectionState } from "./connection";
 import { connection } from "./connection";
-import { Action, ControlSwitch, Pressable, ThemedTextInput } from "./MobileControls";
+import { Action, ControlSwitch, Pressable } from "./MobileControls";
+import { FieldInput, SelectTrigger } from "./MobileFormControls";
 import Ionicons from "./MobileIcon";
 import { useMobileTheme, createThemedStyles } from "./mobile-theme";
 import { ModelOptions, useModelCatalog } from "./ModelOptions";
@@ -123,24 +124,15 @@ export function LumoSettingsForm({ state }: { state: ConnectionState }) {
     }
   };
   const row = (key: string, label: string, value: string) => (
-    <Pressable
-      accessibilityRole="button"
+    <SelectTrigger
+      fieldName={label}
+      value={value}
       accessibilityLabel={label}
-      accessibilityState={{ expanded: choice === key }}
+      accessibilityHint={value}
+      expanded={choice === key}
       disabled={disabled}
       onPress={() => setChoice(choice === key ? "" : key)}
-      style={s.row}
-    >
-      <Text style={s.label}>{label}</Text>
-      <Text numberOfLines={1} style={s.value}>
-        {value}
-      </Text>
-      <Ionicons
-        name={choice === key ? "chevron-up" : "chevron-down"}
-        size={15}
-        color={nav.secondary}
-      />
-    </Pressable>
+    />
   );
   const options = (
     entries: { id: string; name: string }[],
@@ -334,19 +326,18 @@ export function LumoSettingsForm({ state }: { state: ConnectionState }) {
           </View>
           <View style={s.section}>
             <Text style={s.sectionTitle}>{localize("工作偏好", "Work preferences")}</Text>
-            <ThemedTextInput
+            <FieldInput
               accessibilityLabel={localize("管家工作偏好", "Assistant work preferences")}
               value={form.instructions || ""}
               multiline
               maxLength={4000}
               editable={!disabled}
-              textAlignVertical="top"
               placeholder={localize(
                 "例如：完成后说明验证结果和待办。",
                 "Example: Summarize verification results and remaining tasks.",
               )}
-              placeholderTextColor={colors.muted}
               onChangeText={(value) => patch({ instructions: value })}
+              style={s.instructions}
             />
           </View>
           <View style={s.section}>
@@ -407,7 +398,7 @@ export function LumoSettingsForm({ state }: { state: ConnectionState }) {
           )}
           <Action
             title={localize("保存管家设置", "Save Assistant settings")}
-            variant="accent"
+            accent
             pending={saving}
             disabled={disabled || !form.agentId}
             onPress={() => void save()}
@@ -425,11 +416,11 @@ const useStyles = createThemedStyles(({ colors, nav }) => ({
   sectionTitle: { fontSize: 14, fontWeight: "600", color: colors.text },
   row: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 10 },
   label: { fontSize: 14, color: colors.text },
-  value: { flex: 1, minWidth: 0, fontSize: 13, color: nav.secondary, textAlign: "right" },
   options: { borderRadius: 10, backgroundColor: nav.grouped, paddingHorizontal: 12 },
   option: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12 },
   optionText: { flex: 1, color: colors.text, fontSize: 14 },
   hint: { color: nav.secondary, fontSize: 13, lineHeight: 21 },
+  instructions: { minHeight: 80 },
   feedback: { gap: 4 },
   error: { color: colors.danger, fontSize: 14, lineHeight: 22 },
   reload: { minHeight: 44, justifyContent: "center" },

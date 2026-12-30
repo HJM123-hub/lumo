@@ -206,6 +206,8 @@ export type TaskInboxItem = TaskInboxDraft & {
   revision: number;
   state: "pending" | "started" | "dismissed";
   source: TaskInboxSource;
+  /** Shared task backing a Host item, including personal items assigned later. */
+  collaborationTaskId?: string;
   projectRequired: boolean;
   requiredParameters: string[];
   createdAt: number;
@@ -225,10 +227,18 @@ export type TaskInboxItem = TaskInboxDraft & {
   executionWaiting?: "question" | "permission";
   /** Host-verified ownership, including an explicit link to an existing conversation. */
   executionLinked?: boolean;
+  /** The execution host confirmed that the linked conversation was removed. */
+  executionSessionMissing?: boolean;
   controlPending?: string;
   resources?: TaskInboxResource[];
   notesUpdatedAt?: number;
 };
+export function inboxCollaborationTaskId(item: TaskInboxItem) {
+  return (
+    item.collaborationTaskId ?? (item.source?.kind === "team" ? item.source.eventId : undefined)
+  );
+}
+
 export type TaskTimelineCursor = { at: number; id: string };
 export type TaskTimelineNote = {
   kind: "note";

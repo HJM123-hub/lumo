@@ -23,17 +23,14 @@ export const useTeamCollaboration = create<{
   loaded: boolean;
   version: number;
   selectedTeamId?: string;
+  requestedView?: "members";
 }>(() => ({
   snapshot: emptyCollaboration(),
   loaded: false,
   version: 0,
 }));
 
-export function teamsWithAccess(snapshot: CollaborationState) {
-  return snapshot.teams.filter((team) =>
-    team.members.some((member) => member.id === snapshot.memberId && !member.accessDisabled),
-  );
-}
+export { teamsWithAccess } from "@lumo/protocol/team-collaboration";
 
 let initialized: Promise<void> | undefined;
 let request = 0;

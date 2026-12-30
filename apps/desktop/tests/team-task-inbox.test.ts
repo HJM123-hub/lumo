@@ -1,8 +1,10 @@
+import { computerObjectId } from "../src/lib/computer-identity";
 import { expect, test } from "vitest";
 import type { CollaborationState, CollaborationTask } from "@lumo/protocol/team-collaboration";
 import type { TaskInboxItem } from "@lumo/protocol/task-inbox";
 import { teamTaskGroup, teamTaskGroupFields, teamTaskGroups } from "../src/lib/team-collaboration";
 import {
+  collaborationInboxVisibility,
   teamTaskBoardMove,
   teamTaskDeliveryPending,
   teamTaskInbox,
@@ -60,12 +62,13 @@ const snapshot: CollaborationState = {
     {
       id: "team",
       name: "Report team",
+      groups: [],
+      types: [],
       members: [
         { id: "worker", name: "Worker", role: "member", updatedAt: 1 },
         { id: "owner", name: "Owner", role: "owner", updatedAt: 1 },
+        { id: "observer", name: "Observer", role: "member", updatedAt: 1 },
       ],
-      groups: [],
-      types: [],
     },
   ],
   bindings: [{ taskId: teamTask.id, localId: local.id, mode: "execution" }],
@@ -133,6 +136,32 @@ test("the team view keeps its shared identity and hides unrelated or paused reco
   expect(teamTaskInbox([], snapshot, false).rows).toEqual([]);
 });
 
+test("a closed team, lost access, or an empty membership hides shared and projected tasks", () => {
+  const personal = { ...local, id: "personal" };
+  const projected: TaskInboxItem = {
+    ...local,
+    id: "projected",
+    source: { kind: "team", id: teamTask.id, name: "Report team", eventId: teamTask.id },
+  };
+  const assigned = { ...local, id: "assigned", collaborationTaskId: teamTask.id };
+  const suspended = {
+    ...snapshot.teams[0],
+    members: snapshot.teams[0].members.map((member) =>
+      member.id === snapshot.memberId ? { ...member, accessDisabled: true } : member,
+    ),
+  };
+  for (const state of [
+    { ...snapshot, enabled: false },
+    { ...snapshot, teams: [] },
+    { ...snapshot, teams: [suspended] },
+  ]) {
+    const items = [personal, local, projected, assigned];
+    expect(items.filter(collaborationInboxVisibility(state).canView)).toEqual([personal]);
+    expect(teamTaskInbox(items, state, true).rows).toEqual([personal]);
+    expect(teamTaskInbox(items, state, true, teamTask.teamId).rows).toEqual([]);
+  }
+});
+
 test("local execution moves the team card immediately while shared progress is pending", () => {
   const ready = { ...teamTask, stage: "ready" } as const;
   const queued = { ...local, stage: "running", executionStatus: "queued" } as const;
@@ -184,6 +213,19 @@ test("rework stays in the assignee's attention until native execution resumes", 
     }),
   ).toBe(false);
   expect(teamTaskNeedsAttention(returned, "owner", local)).toBe(false);
+});
+
+test("remote team bindings decorate only the execution from the target computer", () => {
+  const execution = { ...local, id: computerObjectId("host", local.id) };
+  const other = { ...local, id: computerObjectId("other-host", local.id) };
+  const board = teamTaskInbox([other, execution], snapshot, true, undefined, "host");
+  expect(board.rows.map(({ id }) => id)).toEqual([other.id, execution.id]);
+  expect(board.byRow.get(execution.id)?.execution).toBe(execution);
+  expect(board.byRow.has(other.id)).toBe(false);
+  expect(
+    teamTaskInbox([other, execution], { ...snapshot, enabled: false }, true, undefined, "host")
+      .rows,
+  ).toEqual([other]);
 });
 
 test("board moves accept offers and route execution through the assignee's local task", () => {

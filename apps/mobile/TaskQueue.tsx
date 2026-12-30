@@ -1,11 +1,12 @@
+import { compactControl } from "./mobile-control-size";
 import { NavigationModal } from "./NavigationModal";
 import { localize } from "./mobile-copy";
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
 import * as Crypto from "expo-crypto";
 import { connection, type MobileSession } from "./connection";
-import { Glass, Action, ThemedTextInput } from "./MobileControls";
-import { compactControl } from "./mobile-control-size";
+import { Glass, Action } from "./MobileControls";
+import { FieldInput } from "./MobileFormControls";
 import { useMobileTheme } from "./mobile-theme";
 import { useMobileStyles } from "./mobile-styles";
 import Ionicons from "./MobileIcon";
@@ -375,13 +376,14 @@ export function TaskQueue({
             <Text style={styles.approvalTitle}>
               {localize("编辑待执行任务", "Edit queued task")}
             </Text>
-            <ThemedTextInput
+            <FieldInput
               multiline
               value={editor?.text || ""}
               maxLength={100000}
               onChangeText={(text) => setEditor((e) => (e ? { ...e, text } : e))}
               accessibilityLabel={localize("待执行任务内容", "Queued task content")}
-              style={{ minHeight: 140, maxHeight: 280 }}
+              style={{ minHeight: 140 }}
+              maxContentHeight={280}
             />
             {!!editor?.item.attachments?.length && (
               <Text style={styles.smallMuted}>

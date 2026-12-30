@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Snapshot } from "./connection";
 import { ModelOptions, useModelCatalog } from "./ModelOptions";
-import { Action, Pressable, SelectTrigger } from "./MobileControls";
+import { Action, Pressable } from "./MobileControls";
+import { FormRow, FormSelect } from "./MobileFormControls";
 import { createThemedStyles } from "./mobile-theme";
 import { reasoningEffortLabel, selectedReasoningModel } from "./model-catalog";
 import { usesCursorModelVariants } from "@lumo/protocol/reasoning-effort";
@@ -55,35 +56,29 @@ export function TaskModelSettings({
     : value.nativeModel
       ? model?.name || value.nativeModel
       : localize("跟随 CLI 默认", "Use CLI default");
-  const button = (kind: "model" | "effort", label: string, name: string) => (
-    <View style={s.field}>
-      <Text style={s.label}>{label}</Text>
-      <SelectTrigger
-        label={name}
-        accessibilityLabel={
-          kind === "model"
-            ? localize("选择模型", "Choose a model")
-            : localize("思考深度", "Reasoning effort")
-        }
-        disabled={disabled || !value.agentId}
-        onPress={() => setPicker(kind)}
-      />
-    </View>
+  const select = (kind: "model" | "effort", label: string, name: string) => (
+    <FormSelect
+      label={label}
+      accessibilityLabel={kind === "model" ? localize("选择模型", "Choose a model") : label}
+      value={name}
+      disabled={disabled || !value.agentId}
+      onPress={() => setPicker(kind)}
+    />
   );
   return (
     <View style={s.root}>
-      <View style={s.columns}>
-        {button("model", localize("模型", "Model"), modelName)}
+      <FormRow>
+        {select("model", localize("模型", "Model"), modelName)}
         {!cursorModelVariants &&
           (!!model?.supportedReasoningEfforts?.length || !!value.reasoningEffort) &&
-          button(
+          select(
             "effort",
             localize("思考深度", "Reasoning effort"),
             value.reasoningEffort
               ? reasoningEffortLabel(value.reasoningEffort, model?.supportedReasoningEfforts)
               : localize("自动", "Automatic"),
           )}
-      </View>
+      </FormRow>
       {loading && <Text style={s.hint}>{localize("正在读取模型列表…", "Loading models…")}</Text>}
       {!customModels && (
         <Text style={s.hint}>
@@ -141,8 +136,8 @@ export function TaskModelSettings({
             <Action
               title={localize("完成", "Done")}
               accessibilityLabel={localize("完成模型选择", "Confirm model selection")}
+              secondary
               onPress={() => setPicker(undefined)}
-              variant="default"
             />
           </View>
         </View>
@@ -153,9 +148,6 @@ export function TaskModelSettings({
 
 const useStyles = createThemedStyles(({ colors }) => ({
   root: { gap: 7 },
-  columns: { flexDirection: "row", gap: 12 },
-  field: { flex: 1, minWidth: 0, gap: 7 },
-  label: { fontSize: 12, fontWeight: "500", color: colors.text },
   hint: { fontSize: 11, color: colors.secondary, lineHeight: 18 },
   overlay: {
     flex: 1,
@@ -172,6 +164,7 @@ const useStyles = createThemedStyles(({ colors }) => ({
     borderTopRightRadius: 14,
     padding: 20,
     paddingBottom: 30,
+    gap: 8,
   },
-  sheetTitle: { fontSize: 16, fontWeight: "600", color: colors.text, marginBottom: 12 },
+  sheetTitle: { fontSize: 16, fontWeight: "600", color: colors.text, marginBottom: 4 },
 }));

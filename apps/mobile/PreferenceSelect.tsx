@@ -2,7 +2,8 @@ import { NavigationModal } from "./NavigationModal";
 import { useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Pressable, SelectTrigger } from "./MobileControls";
+import { Pressable } from "./MobileControls";
+import { SelectTrigger } from "./MobileFormControls";
 import Ionicons from "./MobileIcon";
 import { useMobileStyles } from "./mobile-styles";
 import { useMobileTheme, createThemedStyles } from "./mobile-theme";
@@ -86,12 +87,20 @@ export function PreferenceSelect<T extends string>({
   };
   return (
     <>
-      <View ref={row} collapsable={false} style={compact ? dropdown.compact : dropdown.settings}>
+      <View ref={row} collapsable={false} style={dropdown.card}>
         <SelectTrigger
-          {...trigger}
-          fieldName={compact ? undefined : label}
-          label={selected.label}
+          nativeID={triggerId}
+          testID={triggerId}
+          accessibilityLabel={`${label}, ${selected.label}`}
+          aria-expanded={!!anchor}
+          {...(web && {
+            "aria-haspopup": "dialog" as const,
+            "aria-controls": anchor ? popupId : undefined,
+          })}
+          onPress={open}
           icon={icon}
+          fieldName={label}
+          value={selected.label}
           language={selected.language}
           expanded={!!anchor}
         />
@@ -203,8 +212,7 @@ export function PreferenceSelect<T extends string>({
 }
 
 const useStyles = createThemedStyles(({ colors }) => ({
-  compact: { minWidth: 0 },
-  settings: { minWidth: 0, marginBottom: 6 },
+  card: { marginBottom: 8, paddingVertical: 4 },
   menu: {
     position: "absolute",
     backgroundColor: colors.surface,

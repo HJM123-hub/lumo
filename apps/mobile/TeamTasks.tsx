@@ -1,4 +1,5 @@
-import { Action, ThemedTextInput } from "./MobileControls";
+import { Action, ChoiceChip } from "./MobileControls";
+import { FieldInput } from "./MobileFormControls";
 import { localize } from "./mobile-copy";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -440,9 +441,9 @@ function TeamDecision({ session, connected }: { session: MobileSession; connecte
     <Action
       key={roleId || label}
       title={label}
+      secondary={!approve}
       disabled={!connected || busy || (question && !answer.trim())}
       onPress={() => void respond(approve, roleId)}
-      variant={approve ? "primary" : "default"}
     />
   );
   return (
@@ -463,14 +464,19 @@ function TeamDecision({ session, connected }: { session: MobileSession; connecte
       <Text style={{ color: colors.text, lineHeight: 22 }}>{request.question}</Text>
       {question &&
         request.options.map((option) => (
-          <Action key={option} title={option} onPress={() => setAnswer(option)} variant="default" />
+          <ChoiceChip
+            key={option}
+            label={option}
+            selected={answer === option}
+            onPress={() => setAnswer(option)}
+          />
         ))}
       {request.draft && (
         <Text style={{ color: colors.muted, lineHeight: 21 }}>
           {request.draft.name}：{request.draft.identity}
         </Text>
       )}
-      <ThemedTextInput
+      <FieldInput
         accessibilityLabel={localize("团队确认回答", "Team confirmation response")}
         value={answer}
         onChangeText={setAnswer}
@@ -479,7 +485,6 @@ function TeamDecision({ session, connected }: { session: MobileSession; connecte
             ? localize("输入需求细节", "Enter requirement details")
             : localize("补充说明（可选）", "Additional details (optional)")
         }
-        placeholderTextColor={colors.muted}
         multiline
         maxLength={12000}
       />
